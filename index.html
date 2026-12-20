@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piano MIDI Test</title>
+<meta name="claude:search" content="A Web MIDI test page for a digital piano. Tap Connect, allow MIDI in the browser, then press keys to see the device name, note names, velocity, pedal state and an 88-key keyboard lighting up. Also called a MIDI monitor or MIDI checker.">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&family=Open+Sans:wght@400;600&family=Roboto+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b2430;--mute:#5d6877;--line:#dde2e8;--ok:#1a7f4b;--bad:#b3261e;--wait:#8a6d00;--accent:#1f5fbf;--on:#1f5fbf}
+@media (prefers-color-scheme:dark){:root{--bg:#12161c;--card:#1b222b;--ink:#e8edf3;--mute:#9aa6b4;--line:#2d3744;--ok:#4cc38a;--bad:#ff8a80;--wait:#e6c34a;--accent:#7fb0ff;--on:#7fb0ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Open Sans",system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font:700 22px/1.2 Montserrat,system-ui,sans-serif;margin:8px 0 4px}
+p.sub{margin:0 0 16px;color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+button{font:600 17px "Open Sans",system-ui,sans-serif;background:var(--accent);color:#fff;border:0;border-radius:10px;padding:14px 18px;width:100%;min-height:52px}
+@media (prefers-color-scheme:dark){button{color:#0b1220}}
+.mono{font-family:"Roboto Mono",ui-monospace,monospace}
+ul.checks{list-style:none;margin:0;padding:0}
+ul.checks li{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+ul.checks li:last-child{border-bottom:0}
+.dot{flex:none;width:22px;text-align:center;font-weight:700}
+.s-ok .dot{color:var(--ok)}.s-bad .dot{color:var(--bad)}.s-wait .dot{color:var(--wait)}
+.big{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.note{font:500 52px/1 "Roboto Mono",monospace}
+.meta{color:var(--mute);font-family:"Roboto Mono",monospace;font-size:15px}
+.kb{position:relative;height:110px;margin-top:8px;user-select:none}
+.w{position:absolute;top:0;height:100%;background:#fff;border:1px solid #9aa3ad;border-radius:0 0 3px 3px}
+.b{position:absolute;top:0;height:62%;background:#1b1b1b;border-radius:0 0 2px 2px;z-index:2}
+.w.on{background:var(--on)}.b.on{background:#4a86e8}
+#log{font:500 13px/1.6 "Roboto Mono",monospace;max-height:210px;overflow:auto;white-space:pre-wrap;margin:0}
+#msg{margin:10px 0 0;font-size:15px}
+.err{color:var(--bad)}
+.hint{color:var(--mute);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Piano MIDI Test</h1>
+<p class="sub">Checks that this tablet can see the Casio AP-550 over the USB cable.</p>
+
+<div class="card">
+<button id="go" type="button">1. Tap to connect to MIDI</button>
+<p id="msg" class="hint">Turn the piano on and plug in the USB-B to USB-C data cable first. When Chrome asks, tap Allow.</p>
+</div>
+
+<div class="card">
+<ul class="checks" id="checks">
+<li id="c1" class="s-wait"><span class="dot">…</span><span>Browser supports Web MIDI</span></li>
+<li id="c2" class="s-wait"><span class="dot">…</span><span>MIDI permission granted</span></li>
+<li id="c3" class="s-wait"><span class="dot">…</span><span>Piano found: <span id="devname" class="mono">none yet</span></span></li>
+<li id="c4" class="s-wait"><span class="dot">…</span><span>Notes received: <span id="count" class="mono">0</span></span></li>
+</ul>
+</div>
+
+<div class="card">
+<div class="big"><span class="note" id="nn">–</span><span class="meta" id="nmeta">press a key</span></div>
+<div class="meta" id="pedal">sustain pedal: up</div>
+<div class="kb" id="kb" aria-label="88-key keyboard"></div>
+</div>
+
+<div class="card">
+<div class="hint" style="margin-bottom:6px">All MIDI devices seen</div>
+<ul id="devs" class="mono" style="margin:0;padding-left:18px;font-size:14px"><li>none</li></ul>
+</div>
+
+<div class="card">
+<div class="hint" style="margin-bottom:6px">Event log (latest first)</div>
+<pre id="log">Waiting…</pre>
+</div>
+</main>
+
+<script>
+(function(){
+var NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+var WHITE=[0,2,4,5,7,9,11];
+var $=function(i){return document.getElementById(i)};
+var count=0, logLines=[], held={}, access=null;
+
+function noteName(n){return NAMES[n%12]+(Math.floor(n/12)-1)}
+function setCheck(id,state,text){
+  var li=$(id); li.className='s-'+state;
+  li.firstChild.textContent=state==='ok'?'✓':state==='bad'?'✗':'…';
+  if(text){li.lastChild.textContent=text}
+}
+function say(t,isErr){var m=$('msg');m.textContent=t;m.className=isErr?'err':'hint'}
+
+// keyboard graphic: MIDI 21 (A0) to 108 (C8)
+(function(){
+  var kb=$('kb'), whites=0, i, n;
+  for(n=21;n<=108;n++){if(WHITE.indexOf(n%12)>-1)whites++}
+  var w=100/whites, k=0;
+  for(n=21;n<=108;n++){
+    var d=document.createElement('div'); d.id='k'+n;
+    if(WHITE.indexOf(n%12)>-1){d.className='w';d.style.left=(k*w)+'%';d.style.width=w+'%';k++}
+    else{var bw=w*0.6;d.className='b';d.style.left=(k*w-bw/2)+'%';d.style.width=bw+'%'}
+    kb.appendChild(d);
+  }
+})();
+
+function addLog(t){
+  logLines.unshift(t); if(logLines.length>30)logLines.pop();
+  $('log').textContent=logLines.join('\n');
+}
+
+function onMsg(e){
+  var d=e.data; if(!d||d.length<1)return;
+  var st=d[0];
+  if(st>=0xF0)return; // ignore system messages such as active sensing
+  var cmd=st&0xF0, ch=(st&0x0F)+1;
+  if(cmd===0x90&&d[2]>0){
+    count++; $('count').textContent=count; setCheck('c4','ok');
+    $('nn').textContent=noteName(d[1]);
+    $('nmeta').textContent='MIDI '+d[1]+'  velocity '+d[2]+'  ch '+ch;
+    var k=$('k'+d[1]); if(k)k.classList.add('on'); held[d[1]]=1;
+    addLog('ON   '+noteName(d[1])+'  note '+d[1]+'  vel '+d[2]);
+  }else if(cmd===0x80||(cmd===0x90&&d[2]===0)){
+    var k2=$('k'+d[1]); if(k2)k2.classList.remove('on'); delete held[d[1]];
+    addLog('OFF  '+noteName(d[1])+'  note '+d[1]);
+  }else if(cmd===0xB0&&d[1]===64){
+    $('pedal').textContent='sustain pedal: '+(d[2]>=64?'down':'up');
+    addLog('PEDAL '+(d[2]>=64?'down':'up')+'  value '+d[2]);
+  }
+}
+
+function refresh(){
+  var list=$('devs'), found=null, any=false;
+  list.innerHTML='';
+  access.inputs.forEach(function(inp){
+    any=true; inp.onmidimessage=onMsg;
+    var li=document.createElement('li');
+    li.textContent=(inp.name||'unnamed')+' ('+(inp.manufacturer||'unknown')+', '+inp.state+')';
+    list.appendChild(li);
+    if(/casio/i.test((inp.name||'')+' '+(inp.manufacturer||'')))found=inp;
+  });
+  if(!any){list.innerHTML='<li>none</li>'}
+  if(found){setCheck('c3','ok'); $('devname').textContent=found.name; say('Piano found. Now press some keys.')}
+  else if(any){setCheck('c3','bad'); $('devname').textContent='a MIDI device, but not named Casio'; say('A MIDI device is present but is not named Casio. Check the list below.',true)}
+  else{setCheck('c3','bad'); $('devname').textContent='none found'; say('No MIDI device found. Check the piano is on and the data cable is in the USB-B port. Try another cable if it persists.',true)}
+}
+
+$('go').addEventListener('click',function(){
+  if(!navigator.requestMIDIAccess){
+    setCheck('c1','bad','Browser does not support Web MIDI. Use Chrome.');
+    say('This browser has no Web MIDI. Open this page in Chrome.',true); return;
+  }
+  setCheck('c1','ok');
+  navigator.requestMIDIAccess({sysex:false}).then(function(a){
+    access=a; setCheck('c2','ok');
+    a.onstatechange=refresh; refresh();
+  }).catch(function(err){
+    setCheck('c2','bad');
+    var n=err&&err.name||'Error';
+    if(n==='SecurityError'||n==='NotAllowedError'){
+      say('MIDI was blocked ('+n+'). Tap Allow if Chrome asked. If no prompt appeared, this page view may not allow MIDI: open the saved copy of the page instead, or tell Claude.',true);
+    }else{say('MIDI error: '+n+' '+(err&&err.message||''),true)}
+  });
+});
+})();
+</script>
+</body>
+</html>
