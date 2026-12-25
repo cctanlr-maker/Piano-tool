@@ -22,7 +22,7 @@
   ].join('\n');
 
   var S = {
-    access: null, listen: null, idle: null, lastAct: null, ac: null,
+    access: null, listen: null, live: null, idle: null, lastAct: null, ac: null,
     fill: { on: false, buf: [], timer: null, history: [] },
     scoreText: load('pp.score', null),
     log: load('pp.v1', { days: {}, sessions: [] }),
@@ -40,6 +40,7 @@
       $('tab-' + t).hidden = t !== name;
       $('b-' + t).setAttribute('aria-selected', t === name ? 'true' : 'false');
     });
+    $('kb-card').hidden = name === 'report';
     if (name === 'report') renderReport();
     if (name === 'piece') renderPiece();
   }
@@ -65,7 +66,9 @@
   function onMidi(e) {
     var d = e.data;
     if (!d || d[0] >= 0xF0) return;
-    if ((d[0] & 0xF0) === 0x90 && d[2] > 0) onNote(d[1], d[2], e.timeStamp);
+    var st = d[0] & 0xF0;
+    if (st === 0x90 && d[2] > 0) onNote(d[1], d[2], e.timeStamp);
+    else if (st === 0x80 || (st === 0x90 && d[2] === 0)) releaseKey(d[1]);
   }
 
   /* ---------------- practice minutes ---------------- */
@@ -80,13 +83,78 @@
   function saveSoon() { clearTimeout(S.saveT); S.saveT = setTimeout(function () { store('pp.v1', S.log); }, 1500); }
   document.addEventListener('visibilitychange', function () { if (document.hidden) store('pp.v1', S.log); });
 
+  /* ---------------- on-screen keyboard and live feedback ---------------- */
+  var KB = { lo: 36, hi: 96, keys: {}, on: {} };
+  function isBlack(n) { return [1, 3, 6, 8, 10].indexOf(n % 12) >= 0; }
+  function buildKb() {
+    var wrap = $('kb'); clear(wrap); KB.keys = {};
+    var whites = [], n, idx = {};
+    for (n = KB.lo; n <= KB.hi; n++) if (!isBlack(n)) { idx[n] = whites.length; whites.push(n); }
+    var w = 100 / whites.length;
+    whites.forEach(function (m, i) {
+      var d = el('div', 'wk'); d.style.left = (i * w) + '%'; d.style.width = w + '%';
+      if (m % 12 === 0) d.appendChild(el('span', 'kl', 'C' + (Math.floor(m / 12) - 1)));
+      wrap.appendChild(d); KB.keys[m] = d;
+    });
+    for (n = KB.lo; n <= KB.hi; n++) if (isBlack(n)) {
+      var b = el('div', 'bk'); b.style.left = ((idx[n - 1] + 1) * w - w * 0.3) + '%'; b.style.width = (w * 0.6) + '%';
+      wrap.appendChild(b); KB.keys[n] = b;
+    }
+  }
+  function clearKey(n) {
+    var d = KB.keys[n]; if (!d) return;
+    d.classList.remove('ok', 'bad', 'neu'); delete KB.on[n];
+  }
+  function lightKey(n, cls, name, need) {
+    var d = KB.keys[n];
+    if (d) { clearTimeout(d._t); d.classList.remove('ok', 'bad', 'neu'); d.classList.add(cls); d._at = Date.now(); KB.on[n] = true; }
+    var box = $('kb-note');
+    box.className = 'kb-note ' + cls;
+    box.textContent = name;
+    $('kb-need').textContent = need || '';
+  }
+  function releaseKey(n) {
+    var d = KB.keys[n]; if (!d) return;
+    var wait = Math.max(0, 450 - (Date.now() - (d._at || 0)));
+    clearTimeout(d._t); d._t = setTimeout(function () { clearKey(n); }, wait);
+  }
+  function plainName(p) { return C.noteName(p).replace(/[0-9-]/g, ''); }
+  function judgeLive(note) {
+    var v = S.live;
+    if (!v) return { cls: 'neu' };
+    if (v.mode === 'scale') {
+      if (!v.seq) {
+        if (note % 12 === v.tonic) { v.seq = C.buildScaleSeq(note, v.oct); v.i = 1; return { cls: 'ok' }; }
+        return { cls: 'bad', need: 'start on ' + plainName(60 + v.tonic) };
+      }
+      if (v.i < v.seq.length && note === v.seq[v.i]) { v.i++; return { cls: 'ok' }; }
+      if (note === v.seq[0] && v.i > 1) { v.i = 1; return { cls: 'ok' }; }
+      if (v.i >= v.seq.length) return { cls: 'neu' };
+      return { cls: 'bad', need: C.noteName(v.seq[v.i]) };
+    }
+    var e = v.evs[v.idx];
+    if (!e) return { cls: 'neu' };
+    if (e.unknown > 0 || !e.pitches.length) { v.idx++; return { cls: 'neu' }; }
+    if (!e.rem) e.rem = e.pitches.slice();
+    var k = e.rem.indexOf(note);
+    if (k >= 0) { e.rem.splice(k, 1); if (!e.rem.length) v.idx++; return { cls: 'ok' }; }
+    var nx = v.evs[v.idx + 1];
+    if (nx && nx.unknown === 0 && nx.pitches.indexOf(note) >= 0) {
+      v.idx++; nx.rem = nx.pitches.slice(); nx.rem.splice(nx.rem.indexOf(note), 1);
+      if (!nx.rem.length) v.idx++;
+      return { cls: 'ok' };
+    }
+    return { cls: 'bad', need: e.rem.map(C.noteName).join(' + ') };
+  }
+  buildKb();
+
   /* ---------------- listening ---------------- */
   function startListen(kind, idleMs, onDone, onProgress) {
     stopListen();
     S.listen = { kind: kind, ons: [], started: false, idleMs: idleMs, onDone: onDone, onProgress: onProgress };
   }
   function stopListen() {
-    clearTimeout(S.idle); S.idle = null; S.listen = null;
+    clearTimeout(S.idle); S.idle = null; S.listen = null; S.live = null;
     $('sc-start').textContent = 'Start'; $('sc-start').classList.remove('rec');
     $('pc-start').textContent = 'Start'; $('pc-start').classList.remove('rec');
   }
@@ -102,14 +170,14 @@
   }
   function onNote(note, vel, t) {
     activity(t);
-    if (S.fill.on) { fillCollect(note); return; }
+    if (S.fill.on) { lightKey(note, 'neu', C.noteName(note), ''); fillCollect(note); return; }
     var L = S.listen;
-    if (!L) return;
+    if (!L) { lightKey(note, 'neu', C.noteName(note), ''); return; }
+    var j = judgeLive(note);
+    lightKey(note, j.cls, C.noteName(note), j.need ? 'needed ' + j.need : '');
     L.started = true;
     L.ons.push({ t: t, note: note, vel: vel });
     if (L.onProgress) L.onProgress(L);
-    armIdle();
-    if (L.finishAt && C.groupPlayed(L.ons, 40).length >= L.finishAt) armIdle(900);
   }
 
   function starsHtml(n) {
@@ -142,12 +210,12 @@
     if (S.listen) { finishListen(); return; }
     var oct = +$('sc-oct').value, total = oct * 14 + 1;
     $('sc-result').hidden = true; clear($('sc-strip'));
-    startListen('scale', 6000, finishScale, function (L) {
-      $('sc-status').textContent = 'Listening\u2026 ' + C.groupPlayed(L.ons, 40).length + ' notes heard.';
+    startListen('scale', 0, finishScale, function (L) {
+      $('sc-status').textContent = 'Listening\u2026 ' + C.groupPlayed(L.ons, 40).length + ' of ' + total + ' notes. Press Stop when you finish.';
     });
-    S.listen.finishAt = total;
-    $('sc-start').textContent = 'Done'; $('sc-start').classList.add('rec');
-    $('sc-status').textContent = 'Play ' + scaleLabel() + ', up and down. I\u2019m listening.';
+    S.live = { mode: 'scale', tonic: +$('sc-scale').value, oct: oct, seq: null, i: 0 };
+    $('sc-start').textContent = 'Stop'; $('sc-start').classList.add('rec');
+    $('sc-status').textContent = 'Play ' + scaleLabel() + ', up and down. Press Stop when you finish.';
   };
   function finishScale(ons) {
     var pc = +$('sc-scale').value, oct = +$('sc-oct').value, label = scaleLabel();
@@ -222,11 +290,13 @@
     var sc = parseCurrent(); renderErrors();
     if (sc.errors.length) { $('pc-status').textContent = 'The score has errors. Open parent tools to fix them first.'; return; }
     $('pc-result').hidden = true;
-    startListen('piece', 10000, finishPiece, function (L) {
-      $('pc-status').textContent = 'Listening\u2026 ' + L.ons.length + ' notes heard. Press Done when you finish.';
+    startListen('piece', 0, finishPiece, function (L) {
+      $('pc-status').textContent = 'Listening\u2026 ' + L.ons.length + ' notes heard. Press Stop when you finish.';
     });
-    $('pc-start').textContent = 'Done'; $('pc-start').classList.add('rec');
-    $('pc-status').textContent = 'Play now. Press Done when you finish.';
+    var rg = range();
+    S.live = { mode: 'piece', evs: C.buildExpected(sc, rg.from, rg.to, rg.hands), idx: 0 };
+    $('pc-start').textContent = 'Stop'; $('pc-start').classList.add('rec');
+    $('pc-status').textContent = 'Play now. Press Stop when you finish.';
   };
 
   function finishPiece(ons) {

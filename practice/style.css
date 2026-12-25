@@ -46,3 +46,13 @@ table.week td.today,table.week th.today{background:rgba(31,95,191,.12)}
 .filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
 ul.plist{margin:6px 0 0;padding-left:20px;font-size:15px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.kbcard{padding:10px}
+.kbtop{display:flex;align-items:center;gap:12px;min-height:56px}
+.kb-note{font:700 34px/1 Montserrat,system-ui,sans-serif;min-width:92px;text-align:center;padding:8px 10px;border-radius:10px;background:var(--g0);color:var(--ink)}
+.kb-note.ok{background:var(--g1);color:#fff}.kb-note.bad{background:var(--g3);color:#fff}.kb-note.neu{background:#5b8def;color:#fff}
+.kb{position:relative;height:120px;margin-top:8px;user-select:none;-webkit-user-select:none}
+.wk{position:absolute;top:0;bottom:0;background:#fff;border:1px solid #9aa3ad;border-radius:0 0 4px 4px}
+.bk{position:absolute;top:0;height:62%;background:#1b2430;border-radius:0 0 3px 3px;z-index:2}
+.kl{position:absolute;bottom:2px;left:0;right:0;text-align:center;font:500 9px "Roboto Mono",monospace;color:#5d6877}
+.wk.ok,.bk.ok{background:var(--g1)}.wk.bad,.bk.bad{background:var(--g3)}.wk.neu,.bk.neu{background:#5b8def}

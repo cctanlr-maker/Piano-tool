@@ -23,6 +23,11 @@
     <button type="button" id="b-report" role="tab" aria-selected="false">Report</button>
   </nav>
 
+  <div id="kb-card" class="card kbcard">
+    <div class="kbtop"><div id="kb-note" class="kb-note neu">&nbsp;</div><div id="kb-need" class="hint"></div></div>
+    <div id="kb" class="kb" aria-label="Keys being played"></div>
+  </div>
+
   <!-- SCALES -->
   <section id="tab-scales">
     <div class="card row">
@@ -44,7 +49,7 @@
       </label>
     </div>
     <button id="sc-start" type="button" class="primary big">Start</button>
-    <p id="sc-status" class="status">Press Start, then play the scale up and down, starting on the first note of the scale.</p>
+    <p id="sc-status" class="status">Press Start, then play the scale up and down, starting on the first note of the scale. Press Stop when you finish.</p>
     <div id="sc-strip" class="strip" aria-label="Scale notes"></div>
     <div id="sc-result" class="card result" hidden></div>
   </section>
@@ -66,7 +71,7 @@
       </label>
     </div>
     <button id="pc-start" type="button" class="primary big">Start</button>
-    <p id="pc-status" class="status">Press Start, then play. Press Done when you finish.</p>
+    <p id="pc-status" class="status">Press Start, then play. Press Stop when you finish.</p>
     <div id="pc-result" class="card result" hidden></div>
 
     <details class="card" id="parent">
