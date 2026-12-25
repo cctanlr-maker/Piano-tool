@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piano Practice</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&family=Open+Sans:wght@400;600&family=Roboto+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Piano Practice</h1>
+    <span id="pill" class="pill">Piano not connected</span>
+  </header>
+  <button id="connect" type="button" class="primary">Connect piano</button>
+
+  <nav id="tabs" role="tablist">
+    <button type="button" id="b-scales" role="tab" aria-selected="true">Scales</button>
+    <button type="button" id="b-piece" role="tab" aria-selected="false">Piece</button>
+    <button type="button" id="b-report" role="tab" aria-selected="false">Report</button>
+  </nav>
+
+  <!-- SCALES -->
+  <section id="tab-scales">
+    <div class="card row">
+      <label>Scale
+        <select id="sc-scale">
+          <option value="0">C major</option>
+          <option value="7" selected>G major</option>
+          <option value="2">D major</option>
+          <option value="9">A major</option>
+          <option value="5">F major</option>
+          <option value="10">Bb major</option>
+        </select>
+      </label>
+      <label>Hand
+        <select id="sc-hand"><option value="R">Right hand</option><option value="L">Left hand</option></select>
+      </label>
+      <label>Octaves
+        <select id="sc-oct"><option value="1">1</option><option value="2">2</option></select>
+      </label>
+    </div>
+    <button id="sc-start" type="button" class="primary big">Start</button>
+    <p id="sc-status" class="status">Press Start, then play the scale up and down, starting on the first note of the scale.</p>
+    <div id="sc-strip" class="strip" aria-label="Scale notes"></div>
+    <div id="sc-result" class="card result" hidden></div>
+  </section>
+
+  <!-- PIECE -->
+  <section id="tab-piece" hidden>
+    <div class="card">
+      <div id="pc-title" class="title"></div>
+      <div id="pc-meta" class="hint"></div>
+    </div>
+    <div class="card row">
+      <label>Practice plan
+        <select id="pc-section"></select>
+      </label>
+      <label>From bar <input id="pc-from" type="number" min="1" value="1"></label>
+      <label>To bar <input id="pc-to" type="number" min="1" value="4"></label>
+      <label>Hands
+        <select id="pc-hands"><option value="both">Both</option><option value="R">Right only</option><option value="L">Left only</option></select>
+      </label>
+    </div>
+    <button id="pc-start" type="button" class="primary big">Start</button>
+    <p id="pc-status" class="status">Press Start, then play. Press Done when you finish.</p>
+    <div id="pc-result" class="card result" hidden></div>
+
+    <details class="card" id="parent">
+      <summary>Parent tools: edit and check the score</summary>
+      <p class="hint">Bars are only graded after you tap "Mark checked". Unknown notes show as <span class="mono">?</span>. To fill one, tap "Fill ? by playing", then play the notes on the piano.</p>
+      <div class="row">
+        <label>Bar <input id="pc-bar" type="number" min="1" value="1"></label>
+        <button id="pc-fill" type="button">Fill ? by playing</button>
+        <button id="pc-undo" type="button">Undo fill</button>
+      </div>
+      <div class="row">
+        <button id="pc-ok" type="button">Mark bar checked</button>
+        <button id="pc-notok" type="button">Mark bar not checked</button>
+        <button id="pc-okrange" type="button">Mark range checked</button>
+      </div>
+      <div class="row">
+        <button id="pc-play" type="button">Play range (sound)</button>
+        <button id="pc-stopsound" type="button">Stop sound</button>
+      </div>
+      <p id="pc-fillmsg" class="hint"></p>
+      <textarea id="pc-text" spellcheck="false" rows="14" aria-label="Score text"></textarea>
+      <ul id="pc-errors" class="errors"></ul>
+      <div class="row">
+        <label class="filebtn">Import score file<input id="pc-file" type="file" accept=".txt,text/plain"></label>
+        <button id="pc-copy" type="button">Copy score text</button>
+        <button id="pc-demo" type="button">Reset to demo tune</button>
+      </div>
+    </details>
+  </section>
+
+  <!-- REPORT -->
+  <section id="tab-report" hidden>
+    <div class="card"><div class="hint">Practice minutes (only time with notes being played)</div>
+      <div id="rp-today" class="title"></div>
+      <table id="rp-week" class="week"></table>
+    </div>
+    <div class="card"><div class="hint">Bars to practise (most mistakes, last 10 piece attempts)</div><div id="rp-bars"></div></div>
+    <div class="card"><div class="hint">Recent attempts</div><ul id="rp-sessions" class="plain"></ul></div>
+    <div class="row">
+      <button id="rp-copy" type="button">Copy summary</button>
+      <button id="rp-clear" type="button">Clear history</button>
+    </div>
+    <p id="rp-msg" class="hint"></p>
+    <p class="hint">History is stored in this tablet's browser only. Clearing browser data removes it.</p>
+  </section>
+</main>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

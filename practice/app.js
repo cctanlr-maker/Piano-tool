@@ -1,0 +1,416 @@
+(function () {
+  'use strict';
+  var C = window.PianoCore;
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage may be unavailable */ } }
+  function load(k, d) { try { var s = localStorage.getItem(k); return s ? JSON.parse(s) : d; } catch (e) { return d; } }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function dayKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+
+  var DEMO = [
+    '# Demo tune (traditional). Replace with your own score file in the parent tools.',
+    'title: Demo tune (Mary had a little lamb)',
+    'meter: 4/4',
+    'tempo: 90',
+    'section: Whole tune | 1 | 4 | both',
+    '1 | R: E4:1 D4:1 C4:1 D4:1 | L: r:4 | ok',
+    '2 | R: E4:1 E4:1 E4:2 | L: r:4 | ok',
+    '3 | R: D4:1 D4:1 D4:2 | L: r:4 | ok',
+    '4 | R: E4:1 G4:1 G4:2 | L: r:4 | ok'
+  ].join('\n');
+
+  var S = {
+    access: null, listen: null, idle: null, lastAct: null, ac: null,
+    fill: { on: false, buf: [], timer: null, history: [] },
+    scoreText: load('pp.score', null),
+    log: load('pp.v1', { days: {}, sessions: [] }),
+    score: null, saveT: null
+  };
+  if (typeof S.scoreText !== 'string' || !S.scoreText.trim()) S.scoreText = DEMO;
+  if (!S.log || !S.log.days) S.log = { days: {}, sessions: [] };
+
+  /* ---------------- tabs ---------------- */
+  var TABS = ['scales', 'piece', 'report'];
+  function showTab(name) {
+    stopListen();
+    setFill(false);
+    TABS.forEach(function (t) {
+      $('tab-' + t).hidden = t !== name;
+      $('b-' + t).setAttribute('aria-selected', t === name ? 'true' : 'false');
+    });
+    if (name === 'report') renderReport();
+    if (name === 'piece') renderPiece();
+  }
+  TABS.forEach(function (t) { $('b-' + t).onclick = function () { showTab(t); }; });
+
+  /* ---------------- MIDI ---------------- */
+  function pill(kind, text) { var p = $('pill'); p.className = 'pill ' + (kind || ''); p.textContent = text; }
+  $('connect').onclick = function () {
+    if (!navigator.requestMIDIAccess) { pill('bad', 'No Web MIDI: use Chrome'); return; }
+    navigator.requestMIDIAccess({ sysex: false }).then(function (a) {
+      S.access = a; a.onstatechange = refreshMidi; refreshMidi();
+    }).catch(function (e) { pill('bad', 'MIDI blocked (' + (e && e.name) + ')'); });
+  };
+  function refreshMidi() {
+    var first = null;
+    S.access.inputs.forEach(function (i) {
+      i.onmidimessage = onMidi;
+      if (!first || /casio/i.test((i.name || '') + ' ' + (i.manufacturer || ''))) first = i;
+    });
+    if (first) { pill('ok', 'Piano: ' + (first.name || 'MIDI device')); $('connect').hidden = true; }
+    else { pill('bad', 'No piano found. Check the cable.'); $('connect').hidden = false; }
+  }
+  function onMidi(e) {
+    var d = e.data;
+    if (!d || d[0] >= 0xF0) return;
+    if ((d[0] & 0xF0) === 0x90 && d[2] > 0) onNote(d[1], d[2], e.timeStamp);
+  }
+
+  /* ---------------- practice minutes ---------------- */
+  function activity(t) {
+    if (S.lastAct !== null && t - S.lastAct <= 20000 && t >= S.lastAct) {
+      var k = dayKey(new Date());
+      S.log.days[k] = (S.log.days[k] || 0) + (t - S.lastAct) / 1000;
+      saveSoon();
+    }
+    S.lastAct = t;
+  }
+  function saveSoon() { clearTimeout(S.saveT); S.saveT = setTimeout(function () { store('pp.v1', S.log); }, 1500); }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) store('pp.v1', S.log); });
+
+  /* ---------------- listening ---------------- */
+  function startListen(kind, idleMs, onDone, onProgress) {
+    stopListen();
+    S.listen = { kind: kind, ons: [], started: false, idleMs: idleMs, onDone: onDone, onProgress: onProgress };
+  }
+  function stopListen() {
+    clearTimeout(S.idle); S.idle = null; S.listen = null;
+    $('sc-start').textContent = 'Start'; $('sc-start').classList.remove('rec');
+    $('pc-start').textContent = 'Start'; $('pc-start').classList.remove('rec');
+  }
+  function finishListen() {
+    var L = S.listen;
+    if (!L) return;
+    stopListen();
+    L.onDone(L.ons);
+  }
+  function armIdle(ms) {
+    clearTimeout(S.idle);
+    S.idle = setTimeout(finishListen, ms || S.listen.idleMs);
+  }
+  function onNote(note, vel, t) {
+    activity(t);
+    if (S.fill.on) { fillCollect(note); return; }
+    var L = S.listen;
+    if (!L) return;
+    L.started = true;
+    L.ons.push({ t: t, note: note, vel: vel });
+    if (L.onProgress) L.onProgress(L);
+    armIdle();
+    if (L.finishAt && C.groupPlayed(L.ons, 40).length >= L.finishAt) armIdle(900);
+  }
+
+  function starsHtml(n) {
+    var s = el('div', 'stars');
+    for (var i = 1; i <= 3; i++) { var x = el('span', i <= n ? '' : 'off', '\u2605'); s.appendChild(x); }
+    s.setAttribute('aria-label', n + ' out of 3 stars');
+    return s;
+  }
+  function parentDetails(lines) {
+    var d = el('details'); d.appendChild(el('summary', null, 'Details for parent'));
+    var ul = el('ul', 'plist');
+    if (!lines.length) lines = ['Nothing to flag.'];
+    lines.forEach(function (l) { ul.appendChild(el('li', null, l)); });
+    d.appendChild(ul);
+    return d;
+  }
+  function addSession(s) {
+    s.ts = Date.now();
+    S.log.sessions.push(s);
+    if (S.log.sessions.length > 200) S.log.sessions.splice(0, S.log.sessions.length - 200);
+    store('pp.v1', S.log);
+  }
+
+  /* ---------------- scales ---------------- */
+  function scaleLabel() {
+    var sel = $('sc-scale');
+    return sel.options[sel.selectedIndex].text;
+  }
+  $('sc-start').onclick = function () {
+    if (S.listen) { finishListen(); return; }
+    var oct = +$('sc-oct').value, total = oct * 14 + 1;
+    $('sc-result').hidden = true; clear($('sc-strip'));
+    startListen('scale', 6000, finishScale, function (L) {
+      $('sc-status').textContent = 'Listening\u2026 ' + C.groupPlayed(L.ons, 40).length + ' notes heard.';
+    });
+    S.listen.finishAt = total;
+    $('sc-start').textContent = 'Done'; $('sc-start').classList.add('rec');
+    $('sc-status').textContent = 'Play ' + scaleLabel() + ', up and down. I\u2019m listening.';
+  };
+  function finishScale(ons) {
+    var pc = +$('sc-scale').value, oct = +$('sc-oct').value, label = scaleLabel();
+    var box = $('sc-result'); clear(box); box.hidden = false;
+    var res = C.evaluateScale(ons, pc, oct);
+    var fb = C.scaleFeedback(res, label.split(' ')[0]);
+    $('sc-status').textContent = 'Press Start to try again.';
+    if (res.error) {
+      fb.child.forEach(function (l) { box.appendChild(el('div', 'say', l)); });
+      if (fb.parent.length) box.appendChild(parentDetails(fb.parent));
+      return;
+    }
+    var ratio = res.ok / res.total, stars = (ratio >= 0.95 && res.extra === 0) ? 3 : ratio >= 0.8 ? 2 : 1;
+    box.appendChild(starsHtml(stars));
+    fb.child.forEach(function (l) { box.appendChild(el('div', 'say', l)); });
+    box.appendChild(parentDetails(fb.parent));
+    var strip = $('sc-strip'); clear(strip);
+    var kind = {};
+    res.pairs.forEach(function (x) { if (x.e !== null) kind[x.e] = x.kind; });
+    res.seq.forEach(function (p, i) {
+      var k = kind[i], c = k === 'ok' ? 'ok' : k === 'missed' ? 'miss' : 'bad';
+      strip.appendChild(el('span', 'chip ' + c, C.noteName(p)));
+    });
+    addSession({ kind: 'scale', label: label + ' ' + ($('sc-hand').value === 'R' ? 'RH' : 'LH') + ' ' + oct + ' oct', acc: ratio, stars: stars });
+  }
+
+  /* ---------------- piece ---------------- */
+  function parseCurrent() { S.score = C.parseScore(S.scoreText); return S.score; }
+  function countUnknown(sc) {
+    var n = 0;
+    sc.bars.forEach(function (b) { ['R', 'L'].forEach(function (h) { b[h].forEach(function (t) { if (t.p) t.p.forEach(function (p) { if (p === null) n++; }); }); }); });
+    return n;
+  }
+  function renderPiece() {
+    var sc = parseCurrent();
+    $('pc-title').textContent = sc.title || 'Untitled score';
+    var checked = sc.bars.filter(function (b) { return b.status === 'ok'; }).length;
+    $('pc-meta').textContent = sc.bars.length + ' bars, ' + checked + ' marked checked, ' + countUnknown(sc) + ' notes still unknown. Target tempo ' + sc.tempo + '.';
+    var sel = $('pc-section'), prev = sel.value; clear(sel);
+    var nums = sc.bars.map(function (b) { return b.n; });
+    var lo = nums.length ? Math.min.apply(null, nums) : 1, hi = nums.length ? Math.max.apply(null, nums) : 1;
+    var secs = sc.sections.length ? sc.sections : [{ name: 'Whole piece', from: lo, to: hi, hands: 'both' }];
+    secs.forEach(function (s, i) { var o = el('option', null, s.name); o.value = i; sel.appendChild(o); });
+    var oc = el('option', null, 'Custom range'); oc.value = 'custom'; sel.appendChild(oc);
+    sel.value = (prev && sel.querySelector('option[value="' + prev + '"]')) ? prev : '0';
+    S.secs = secs;
+    applySection();
+    var ta = $('pc-text'); if (ta.value !== S.scoreText) ta.value = S.scoreText;
+    renderErrors();
+  }
+  function applySection() {
+    var v = $('pc-section').value;
+    if (v === 'custom' || !S.secs || !S.secs[+v]) return;
+    var s = S.secs[+v];
+    $('pc-from').value = s.from; $('pc-to').value = s.to; $('pc-hands').value = s.hands;
+    $('pc-bar').value = s.from;
+  }
+  $('pc-section').onchange = applySection;
+  ['pc-from', 'pc-to', 'pc-hands'].forEach(function (id) { $(id).onchange = function () { $('pc-section').value = 'custom'; }; });
+  function renderErrors() {
+    var ul = $('pc-errors'); clear(ul);
+    (S.score ? S.score.errors : []).forEach(function (e) { ul.appendChild(el('li', null, e)); });
+  }
+  function range() {
+    var f = Math.max(1, parseInt($('pc-from').value, 10) || 1), t = Math.max(f, parseInt($('pc-to').value, 10) || f);
+    return { from: f, to: t, hands: $('pc-hands').value };
+  }
+
+  $('pc-start').onclick = function () {
+    if (S.listen) { finishListen(); return; }
+    setFill(false);
+    var sc = parseCurrent(); renderErrors();
+    if (sc.errors.length) { $('pc-status').textContent = 'The score has errors. Open parent tools to fix them first.'; return; }
+    $('pc-result').hidden = true;
+    startListen('piece', 10000, finishPiece, function (L) {
+      $('pc-status').textContent = 'Listening\u2026 ' + L.ons.length + ' notes heard. Press Done when you finish.';
+    });
+    $('pc-start').textContent = 'Done'; $('pc-start').classList.add('rec');
+    $('pc-status').textContent = 'Play now. Press Done when you finish.';
+  };
+
+  function finishPiece(ons) {
+    var box = $('pc-result'); clear(box); box.hidden = false;
+    $('pc-status').textContent = 'Press Start to play again.';
+    if (!ons.length) { box.appendChild(el('div', 'say', 'I did not hear any notes.')); return; }
+    var r = range(), sc = S.score;
+    var res = C.evaluate(sc, r.from, r.to, r.hands, ons), fb = C.feedback(res, sc);
+    if (res.stars !== null) box.appendChild(starsHtml(res.stars));
+    fb.child.forEach(function (l) { box.appendChild(el('div', 'say', l)); });
+    var heat = el('div', 'heat');
+    var errs = {};
+    for (var n = r.from; n <= r.to; n++) {
+      var B = res.bars[n]; if (!B) continue;
+      var err = B.wrong + B.missed + B.partial * 0.5 + B.extra * 0.5;
+      var cls = B.graded === 0 ? 'g0' : err === 0 ? 'g1' : err <= 1 ? 'g2' : 'g3';
+      if (B.graded && err) errs[n] = err;
+      var s = el('span', cls, '' + n);
+      s.title = B.graded === 0 ? 'Not graded' : (err === 0 ? 'All right' : 'Needs practice');
+      heat.appendChild(s);
+    }
+    box.appendChild(heat);
+    box.appendChild(el('div', 'hint', 'Green: all right. Amber and red: practise. Grey: not graded yet.'));
+    box.appendChild(parentDetails(fb.parent));
+    addSession({
+      kind: 'piece', label: (sc.title || 'Piece') + ' bars ' + r.from + '\u2013' + r.to + ' (' + (r.hands === 'both' ? 'both hands' : r.hands === 'R' ? 'RH' : 'LH') + ')',
+      acc: res.accuracy, stars: res.stars, errs: errs
+    });
+  }
+
+  /* ---- parent tools ---- */
+  var parseT = null;
+  $('pc-text').oninput = function () {
+    S.scoreText = this.value; store('pp.score', S.scoreText);
+    clearTimeout(parseT); parseT = setTimeout(function () { parseCurrent(); renderErrors(); updateMeta(); }, 300);
+  };
+  function updateMeta() {
+    var sc = S.score;
+    var checked = sc.bars.filter(function (b) { return b.status === 'ok'; }).length;
+    $('pc-title').textContent = sc.title || 'Untitled score';
+    $('pc-meta').textContent = sc.bars.length + ' bars, ' + checked + ' marked checked, ' + countUnknown(sc) + ' notes still unknown. Target tempo ' + sc.tempo + '.';
+  }
+  function setText(t) { S.scoreText = t; store('pp.score', t); $('pc-text').value = t; parseCurrent(); renderErrors(); updateMeta(); }
+  function msg(t) { $('pc-fillmsg').textContent = t; }
+
+  function setFill(on) {
+    S.fill.on = on; clearTimeout(S.fill.timer); S.fill.buf = [];
+    var b = $('pc-fill'); b.textContent = on ? 'Stop filling' : 'Fill ? by playing'; b.classList.toggle('rec', on);
+    if (!on && $('pc-fillmsg')) { /* keep last message */ }
+  }
+  $('pc-fill').onclick = function () {
+    if (S.fill.on) { setFill(false); msg('Stopped filling.'); return; }
+    stopListen();
+    setFill(true);
+    msg('Filling bar ' + (+$('pc-bar').value || 1) + '. Play the next unknown note(s) on the piano.');
+  };
+  function fillCollect(note) {
+    if (S.fill.buf.indexOf(note) < 0) S.fill.buf.push(note);
+    clearTimeout(S.fill.timer);
+    S.fill.timer = setTimeout(function () {
+      var notes = S.fill.buf; S.fill.buf = [];
+      var bar = +$('pc-bar').value || 1;
+      var r = C.fillNext(S.scoreText, bar, notes);
+      if (r.filled) { S.fill.history.push(S.scoreText); setText(r.text); msg('Bar ' + bar + ': filled with ' + r.name + '.'); }
+      else msg('Bar ' + bar + ' has no unknown notes left (or does not exist).');
+    }, 300);
+  }
+  $('pc-undo').onclick = function () {
+    var t = S.fill.history.pop();
+    if (t === undefined) { msg('Nothing to undo.'); return; }
+    setText(t); msg('Undone.');
+  };
+  function setBarStatus(n, st) { setText(C.setStatus(S.scoreText, n, st)); }
+  $('pc-ok').onclick = function () { var n = +$('pc-bar').value || 1; setBarStatus(n, 'ok'); msg('Bar ' + n + ' marked checked.'); };
+  $('pc-notok').onclick = function () { var n = +$('pc-bar').value || 1; setBarStatus(n, 'draft'); msg('Bar ' + n + ' marked not checked.'); };
+  $('pc-okrange').onclick = function () {
+    var r = range(), sc = parseCurrent(), t = S.scoreText, c = 0;
+    sc.bars.forEach(function (b) { if (b.n >= r.from && b.n <= r.to && b.status !== 'improv') { t = C.setStatus(t, b.n, 'ok'); c++; } });
+    setText(t); msg(c + ' bars marked checked (improvisation bars are skipped).');
+  };
+  $('pc-copy').onclick = function () {
+    try { navigator.clipboard.writeText(S.scoreText).then(function () { msg('Score text copied.'); }, function () { msg('Copy was blocked. Select the text and copy it by hand.'); }); }
+    catch (e) { msg('Copy was blocked. Select the text and copy it by hand.'); }
+  };
+  $('pc-demo').onclick = function () { S.fill.history.push(S.scoreText); setText(DEMO); renderPiece(); msg('Demo tune loaded. Use Undo fill to get your score back.'); };
+  $('pc-file').onchange = function () {
+    var f = this.files && this.files[0]; if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () { S.fill.history.push(S.scoreText); setText(String(rd.result)); renderPiece(); msg('Imported ' + f.name + '.'); };
+    rd.readAsText(f);
+    this.value = '';
+  };
+
+  /* ---- review sound ---- */
+  $('pc-play').onclick = function () {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { msg('This browser cannot play sound.'); return; }
+    stopSound();
+    var r = range(), sc = parseCurrent(), spb = 60 / (sc.tempo || 80);
+    S.ac = new AC();
+    var base = S.ac.currentTime + 0.2, played = 0;
+    sc.bars.forEach(function (b) {
+      if (b.n < r.from || b.n > r.to) return;
+      ['R', 'L'].forEach(function (h) {
+        if ((r.hands === 'R' && h === 'L') || (r.hands === 'L' && h === 'R')) return;
+        b[h].forEach(function (t) {
+          if (!t.p) return;
+          var when = base + ((b.n - r.from) * sc.beats + t.beat) * spb, dur = Math.min(t.sustain * spb, 2.5);
+          t.p.forEach(function (p) {
+            if (p === null) return;
+            var o = S.ac.createOscillator(), g = S.ac.createGain();
+            o.type = 'triangle'; o.frequency.value = 440 * Math.pow(2, (p - 69) / 12);
+            g.gain.setValueAtTime(0.0001, when);
+            g.gain.linearRampToValueAtTime(0.22, when + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.0005, when + dur);
+            o.connect(g); g.connect(S.ac.destination);
+            o.start(when); o.stop(when + dur + 0.05); played++;
+          });
+        });
+      });
+    });
+    msg('Playing ' + played + ' known notes. Unknown (?) notes are silent.');
+  };
+  function stopSound() { if (S.ac) { try { S.ac.close(); } catch (e) { /* already closed */ } S.ac = null; } }
+  $('pc-stopsound').onclick = function () { stopSound(); msg('Sound stopped.'); };
+
+  /* ---------------- report ---------------- */
+  var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  function weekDates() {
+    var now = new Date(), off = (now.getDay() + 6) % 7, out = [];
+    for (var i = 0; i < 7; i++) { var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - off + i); out.push(d); }
+    return out;
+  }
+  function mins(sec) { return Math.round((sec || 0) / 60); }
+  function lastPieceSessions() { return S.log.sessions.filter(function (s) { return s.kind === 'piece'; }).slice(-10); }
+  function missedBars() {
+    var agg = {};
+    lastPieceSessions().forEach(function (s) { Object.keys(s.errs || {}).forEach(function (b) { agg[b] = (agg[b] || 0) + s.errs[b]; }); });
+    return Object.keys(agg).map(function (b) { return { bar: +b, err: agg[b] }; }).sort(function (a, b) { return b.err - a.err || a.bar - b.bar; }).slice(0, 4);
+  }
+  function fmtTime(ts) { var d = new Date(ts); return DAYS[(d.getDay() + 6) % 7] + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function renderReport() {
+    var today = dayKey(new Date());
+    $('rp-today').textContent = 'Today: ' + mins(S.log.days[today]) + ' min';
+    var tb = $('rp-week'); clear(tb);
+    var r1 = el('tr'), r2 = el('tr'), total = 0;
+    weekDates().forEach(function (d, i) {
+      var k = dayKey(d), th = el('th', k === today ? 'today' : '', DAYS[i]), m = mins(S.log.days[k]);
+      total += m; r1.appendChild(th); r2.appendChild(el('td', k === today ? 'today' : '', m ? '' + m : '\u2013'));
+    });
+    tb.appendChild(r1); tb.appendChild(r2);
+    var tot = el('tr'); var td = el('td', null, 'Week total: ' + total + ' min'); td.colSpan = 7; tot.appendChild(td); tb.appendChild(tot);
+    var mb = $('rp-bars'); clear(mb);
+    var miss = missedBars();
+    mb.appendChild(el('div', 'say', miss.length ? 'Bars ' + miss.map(function (m) { return m.bar; }).join(', ') : 'Nothing flagged yet.'));
+    var ul = $('rp-sessions'); clear(ul);
+    var ss = S.log.sessions.slice(-8).reverse();
+    if (!ss.length) ul.appendChild(el('li', null, 'No attempts yet.'));
+    ss.forEach(function (s) {
+      var st = s.stars ? '\u2605'.repeat(s.stars) : 'not graded';
+      ul.appendChild(el('li', null, fmtTime(s.ts) + '  ' + s.label + '  ' + st));
+    });
+  }
+  function summaryText() {
+    var today = dayKey(new Date()), lines = ['Piano practice summary', 'Today: ' + mins(S.log.days[today]) + ' min', 'This week:'];
+    weekDates().forEach(function (d, i) { lines.push('  ' + DAYS[i] + ': ' + mins(S.log.days[dayKey(d)]) + ' min'); });
+    var miss = missedBars();
+    if (miss.length) lines.push('Bars to practise: ' + miss.map(function (m) { return m.bar; }).join(', '));
+    S.log.sessions.slice(-5).forEach(function (s) { lines.push(fmtTime(s.ts) + ' ' + s.label + ' ' + (s.stars ? s.stars + '/3 stars' : 'not graded')); });
+    return lines.join('\n');
+  }
+  $('rp-copy').onclick = function () {
+    var t = summaryText(), m = $('rp-msg');
+    try { navigator.clipboard.writeText(t).then(function () { m.textContent = 'Summary copied.'; }, function () { m.textContent = t; }); }
+    catch (e) { m.textContent = t; }
+  };
+  var clearArmed = false;
+  $('rp-clear').onclick = function () {
+    if (!clearArmed) { clearArmed = true; $('rp-clear').textContent = 'Tap again to clear'; setTimeout(function () { clearArmed = false; $('rp-clear').textContent = 'Clear history'; }, 4000); return; }
+    S.log = { days: {}, sessions: [] }; store('pp.v1', S.log); clearArmed = false; $('rp-clear').textContent = 'Clear history'; renderReport();
+  };
+
+  /* test hook (used by automated tests only) */
+  window.__pp = { onNote: onNote, state: S };
+
+  renderPiece();
+})();
