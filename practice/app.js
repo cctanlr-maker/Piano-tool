@@ -116,6 +116,76 @@
     return { cls: 'bad', need: e.rem.map(C.noteName).join(' + ') };
   }
 
+
+  /* ---------------- written scale on a staff ---------------- */
+  var KEYSP = {
+    0: { 0: ['C', 0], 2: ['D', 0], 4: ['E', 0], 5: ['F', 0], 7: ['G', 0], 9: ['A', 0], 11: ['B', 0] },
+    7: { 7: ['G', 0], 9: ['A', 0], 11: ['B', 0], 0: ['C', 0], 2: ['D', 0], 4: ['E', 0], 6: ['F', 1] },
+    2: { 2: ['D', 0], 4: ['E', 0], 6: ['F', 1], 7: ['G', 0], 9: ['A', 0], 11: ['B', 0], 1: ['C', 1] },
+    9: { 9: ['A', 0], 11: ['B', 0], 1: ['C', 1], 2: ['D', 0], 4: ['E', 0], 6: ['F', 1], 8: ['G', 1] },
+    5: { 5: ['F', 0], 7: ['G', 0], 9: ['A', 0], 10: ['B', -1], 0: ['C', 0], 2: ['D', 0], 4: ['E', 0] },
+    10: { 10: ['B', -1], 0: ['C', 0], 2: ['D', 0], 3: ['E', -1], 5: ['F', 0], 7: ['G', 0], 9: ['A', 0] }
+  };
+  var LIDX = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
+  var STAFF = { notes: [] };
+  function svgEl(tag, attrs, txt) {
+    var e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (txt !== undefined) e.textContent = txt;
+    return e;
+  }
+  function renderStaff(seq, curIdx) {
+    var box = $('sc-staff'); if (!box) return;
+    clear(box);
+    var pc = +$('sc-scale').value, sp = KEYSP[pc], bass = $('sc-hand').value === 'L';
+    var step = 11, W = 1000, H = 210, bottom = 150;
+    var refPos = bass ? 4 + 7 * 2 : 2 + 7 * 4;           // G2 on the bottom bass line, E4 on the bottom treble line
+    var minY = bottom - 8 * step;
+    seq.forEach(function (p) {
+      var s0 = sp[p % 12]; if (!s0) return;
+      var ps = LIDX[s0[0]] + 7 * (Math.floor((p - s0[1]) / 12) - 1), yy = bottom - (ps - refPos) * step;
+      if (yy - 50 < minY) minY = yy - 50;
+    });
+    var dy = Math.max(0, -minY + 8);
+    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + (H + dy), width: '100%', role: 'img' });
+    var root = svgEl('g', { transform: 'translate(0,' + dy + ')' }); svg.appendChild(root);
+    var i;
+    for (i = 0; i < 5; i++) root.appendChild(svgEl('line', { x1: 70, x2: W - 14, y1: bottom - i * step * 2, y2: bottom - i * step * 2, stroke: 'rgba(255,255,255,.6)', 'stroke-width': 2 }));
+    root.appendChild(svgEl('text', { x: 8, y: bottom - step * 3, fill: '#ffd43b', 'font-size': 20, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, bass ? 'LH' : 'RH'));
+    root.appendChild(svgEl('text', { x: 8, y: bottom - step * 3 + 22, fill: '#cfcaf0', 'font-size': 13, 'font-family': 'Open Sans,sans-serif' }, bass ? 'bass' : 'treble'));
+    var n = seq.length, x0 = 100, dx = (W - 40 - x0) / n;
+    STAFF.notes = [];
+    seq.forEach(function (p, k) {
+      var s = sp[p % 12]; if (!s) return;
+      var letter = s[0], acc = s[1], oct = Math.floor((p - acc) / 12) - 1;
+      var pos = LIDX[letter] + 7 * oct, y = bottom - (pos - refPos) * step;
+      var x = x0 + k * dx + dx / 2, g = svgEl('g', {});
+      // ledger lines
+      var top = bottom - 8 * step, ly;
+      if (y > bottom + step / 2) for (ly = bottom + step * 2; ly <= y + 1; ly += step * 2) g.appendChild(svgEl('line', { x1: x - 17, x2: x + 17, y1: ly, y2: ly, stroke: 'rgba(255,255,255,.6)', 'stroke-width': 2 }));
+      if (y < top - step / 2) for (ly = top - step * 2; ly >= y - 1; ly -= step * 2) g.appendChild(svgEl('line', { x1: x - 17, x2: x + 17, y1: ly, y2: ly, stroke: 'rgba(255,255,255,.6)', 'stroke-width': 2 }));
+      var up = y > bottom - step * 4;
+      g.appendChild(svgEl('line', { x1: up ? x + 11 : x - 11, x2: up ? x + 11 : x - 11, y1: y, y2: up ? y - 40 : y + 40, stroke: '#fff', 'stroke-width': 2.5 }));
+      var head = svgEl('ellipse', { cx: x, cy: y, rx: 12.5, ry: 9.5, transform: 'rotate(-18 ' + x + ' ' + y + ')', fill: '#fff' });
+      g.appendChild(head);
+      if (acc) g.appendChild(svgEl('text', { x: x - 34, y: y + 8, fill: '#fff', 'font-size': 26, 'font-weight': 700 }, acc > 0 ? '\u266f' : '\u266d'));
+      var lab = svgEl('text', { x: x, y: 196, 'text-anchor': 'middle', fill: '#cfcaf0', 'font-size': 17, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, letter + (acc > 0 ? '\u266f' : acc < 0 ? '\u266d' : ''));
+      g.appendChild(lab);
+      root.appendChild(g);
+      STAFF.notes.push({ head: head, lab: lab });
+    });
+    box.appendChild(svg);
+    markStaff(curIdx || 0);
+  }
+  function markStaff(cur) {
+    STAFF.notes.forEach(function (o, k) {
+      var done = k < cur, now = k === cur;
+      o.head.setAttribute('fill', done ? '#2fd47a' : now ? '#ffd43b' : '#fff');
+      o.head.setAttribute('stroke', now ? '#fff' : 'none'); o.head.setAttribute('stroke-width', now ? 3 : 0);
+      o.lab.setAttribute('fill', done ? '#8bf0b8' : now ? '#ffd43b' : '#cfcaf0');
+    });
+  }
+
   /* ---------------- stage (falling notes) ---------------- */
   function evsFromSeq(seq) {
     return seq.map(function (p, i) { return { absBeat: i, bar: 0, pitches: [p], unknown: 0, dur: 1 }; });
@@ -142,6 +212,7 @@
     if (S.listen) return;
     var evs = evsFromSeq(defaultScaleSeq());
     viewFor(evs); Stage.setEvents(evs, 0); Stage.clearKeys(); Stage.setHints(false);
+    renderStaff(defaultScaleSeq(), 0);
   }
   function previewPiece() {
     if (S.listen || !S.score) return;
@@ -153,8 +224,8 @@
   function syncStage() {
     var v = S.live; if (!v) return;
     if (v.mode === 'scale') {
-      if (v.dirty) { v.dirty = false; var evs = evsFromSeq(v.seq); viewFor(evs); Stage.setEvents(evs, v.i); Stage.setHints(true); }
-      else if (v.seq) Stage.setIndex(v.i);
+      if (v.dirty) { v.dirty = false; var evs = evsFromSeq(v.seq); viewFor(evs); Stage.setEvents(evs, v.i); Stage.setHints(true); renderStaff(v.seq, v.i); }
+      else if (v.seq) { Stage.setIndex(v.i); markStaff(v.i); }
     } else Stage.setIndex(v.idx);
   }
   Stage.init($('stage'));
@@ -227,7 +298,7 @@
       $('sc-status').textContent = 'Great! Keep going. Press Stop when you finish.';
     });
     S.live = { mode: 'scale', tonic: +$('sc-scale').value, oct: oct, seq: null, i: 0 };
-    var gs = evsFromSeq(defaultScaleSeq()); viewFor(gs); Stage.setEvents(gs, 0); Stage.clearKeys(); Stage.setHints(true);
+    var gs = evsFromSeq(defaultScaleSeq()); viewFor(gs); Stage.setEvents(gs, 0); Stage.clearKeys(); Stage.setHints(true); renderStaff(defaultScaleSeq(), 0);
     $('sc-start').textContent = '\u25a0 Stop'; $('sc-start').classList.add('rec');
     $('sc-status').textContent = 'Play each note as it reaches the keys. Press Stop when you finish.';
   };

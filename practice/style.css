@@ -60,3 +60,6 @@ table.week td.today,table.week th.today{background:rgba(255,212,59,.18)}
 ul.plist{margin:6px 0 0;padding-left:20px;font-size:15px}
 @media (max-width:640px){h1{font-size:23px}nav button{font-size:15px;padding:8px}#stage{height:46vh}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.staff{padding:6px 10px;background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.05))}
+.staff svg{display:block;max-height:300px}
