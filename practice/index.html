@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Piano Practice</title>
+<title>Piano Time</title>
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&family=Open+Sans:wght@400;600&family=Roboto+Mono:wght@500&display=swap" rel="stylesheet">
@@ -12,21 +12,18 @@
 <body>
 <main>
   <header>
-    <h1>Piano Practice</h1>
+    <h1><span class="logo">🎹</span> Piano Time</h1>
     <span id="pill" class="pill">Piano not connected</span>
   </header>
   <button id="connect" type="button" class="primary">Connect piano</button>
 
   <nav id="tabs" role="tablist">
-    <button type="button" id="b-scales" role="tab" aria-selected="true">Scales</button>
-    <button type="button" id="b-piece" role="tab" aria-selected="false">Piece</button>
-    <button type="button" id="b-report" role="tab" aria-selected="false">Report</button>
+    <button type="button" id="b-scales" role="tab" aria-selected="true"><span class="ico">🎼</span> Scales</button>
+    <button type="button" id="b-piece" role="tab" aria-selected="false"><span class="ico">🎵</span> Songs</button>
+    <button type="button" id="b-report" role="tab" aria-selected="false"><span class="ico">⭐</span> My practice</button>
   </nav>
 
-  <div id="kb-card" class="card kbcard">
-    <div class="kbtop"><div id="kb-note" class="kb-note neu">&nbsp;</div><div id="kb-need" class="hint"></div></div>
-    <div id="kb" class="kb" aria-label="Keys being played"></div>
-  </div>
+  <div id="kb-card" class="stagecard"><canvas id="stage" aria-label="Piano keys and falling notes"></canvas></div>
 
   <!-- SCALES -->
   <section id="tab-scales">
@@ -48,8 +45,8 @@
         <select id="sc-oct"><option value="1">1</option><option value="2">2</option></select>
       </label>
     </div>
-    <button id="sc-start" type="button" class="primary big">Start</button>
-    <p id="sc-status" class="status">Press Start, then play the scale up and down, starting on the first note of the scale. Press Stop when you finish.</p>
+    <button id="sc-start" type="button" class="primary big">▶ Start</button>
+    <p id="sc-status" class="status">Press Start. Play each note as it reaches the keys, up and down the scale. Press Stop when you finish.</p>
     <div id="sc-strip" class="strip" aria-label="Scale notes"></div>
     <div id="sc-result" class="card result" hidden></div>
   </section>
@@ -70,12 +67,12 @@
         <select id="pc-hands"><option value="both">Both</option><option value="R">Right only</option><option value="L">Left only</option></select>
       </label>
     </div>
-    <button id="pc-start" type="button" class="primary big">Start</button>
-    <p id="pc-status" class="status">Press Start, then play. Press Stop when you finish.</p>
+    <button id="pc-start" type="button" class="primary big">▶ Start</button>
+    <p id="pc-status" class="status">Press Start. Play each note as it reaches the keys. Press Stop when you finish.</p>
     <div id="pc-result" class="card result" hidden></div>
 
     <details class="card" id="parent">
-      <summary>Parent tools: edit and check the score</summary>
+      <summary>⚙️ Grown-ups: edit and check the score</summary>
       <p class="hint">Bars are only graded after you tap "Mark checked". Unknown notes show as <span class="mono">?</span>. To fill one, tap "Fill ? by playing", then play the notes on the piano.</p>
       <div class="row">
         <label>Bar <input id="pc-bar" type="number" min="1" value="1"></label>
@@ -119,6 +116,7 @@
   </section>
 </main>
 <script src="core.js"></script>
+<script src="stage.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -43,6 +43,7 @@
     $('kb-card').hidden = name === 'report';
     if (name === 'report') renderReport();
     if (name === 'piece') renderPiece();
+    previewCurrent();
   }
   TABS.forEach(function (t) { $('b-' + t).onclick = function () { showTab(t); }; });
 
@@ -84,47 +85,15 @@
   document.addEventListener('visibilitychange', function () { if (document.hidden) store('pp.v1', S.log); });
 
   /* ---------------- on-screen keyboard and live feedback ---------------- */
-  var KB = { lo: 36, hi: 96, keys: {}, on: {} };
-  function isBlack(n) { return [1, 3, 6, 8, 10].indexOf(n % 12) >= 0; }
-  function buildKb() {
-    var wrap = $('kb'); clear(wrap); KB.keys = {};
-    var whites = [], n, idx = {};
-    for (n = KB.lo; n <= KB.hi; n++) if (!isBlack(n)) { idx[n] = whites.length; whites.push(n); }
-    var w = 100 / whites.length;
-    whites.forEach(function (m, i) {
-      var d = el('div', 'wk'); d.style.left = (i * w) + '%'; d.style.width = w + '%';
-      if (m % 12 === 0) d.appendChild(el('span', 'kl', 'C' + (Math.floor(m / 12) - 1)));
-      wrap.appendChild(d); KB.keys[m] = d;
-    });
-    for (n = KB.lo; n <= KB.hi; n++) if (isBlack(n)) {
-      var b = el('div', 'bk'); b.style.left = ((idx[n - 1] + 1) * w - w * 0.3) + '%'; b.style.width = (w * 0.6) + '%';
-      wrap.appendChild(b); KB.keys[n] = b;
-    }
-  }
-  function clearKey(n) {
-    var d = KB.keys[n]; if (!d) return;
-    d.classList.remove('ok', 'bad', 'neu'); delete KB.on[n];
-  }
-  function lightKey(n, cls, name, need) {
-    var d = KB.keys[n];
-    if (d) { clearTimeout(d._t); d.classList.remove('ok', 'bad', 'neu'); d.classList.add(cls); d._at = Date.now(); KB.on[n] = true; }
-    var box = $('kb-note');
-    box.className = 'kb-note ' + cls;
-    box.textContent = name;
-    $('kb-need').textContent = need || '';
-  }
-  function releaseKey(n) {
-    var d = KB.keys[n]; if (!d) return;
-    var wait = Math.max(0, 450 - (Date.now() - (d._at || 0)));
-    clearTimeout(d._t); d._t = setTimeout(function () { clearKey(n); }, wait);
-  }
+  function lightKey(n, cls, name, need) { Stage.press(n, cls, name, need); }
+  function releaseKey(n) { Stage.release(n); }
   function plainName(p) { return C.noteName(p).replace(/[0-9-]/g, ''); }
   function judgeLive(note) {
     var v = S.live;
     if (!v) return { cls: 'neu' };
     if (v.mode === 'scale') {
       if (!v.seq) {
-        if (note % 12 === v.tonic) { v.seq = C.buildScaleSeq(note, v.oct); v.i = 1; return { cls: 'ok' }; }
+        if (note % 12 === v.tonic) { v.seq = C.buildScaleSeq(note, v.oct); v.i = 1; v.dirty = true; return { cls: 'ok' }; }
         return { cls: 'bad', need: 'start on ' + plainName(60 + v.tonic) };
       }
       if (v.i < v.seq.length && note === v.seq[v.i]) { v.i++; return { cls: 'ok' }; }
@@ -146,7 +115,50 @@
     }
     return { cls: 'bad', need: e.rem.map(C.noteName).join(' + ') };
   }
-  buildKb();
+
+  /* ---------------- stage (falling notes) ---------------- */
+  function evsFromSeq(seq) {
+    return seq.map(function (p, i) { return { absBeat: i, bar: 0, pitches: [p], unknown: 0, dur: 1 }; });
+  }
+  function withDur(evs) {
+    evs.forEach(function (e, i) { var nx = evs[i + 1]; e.dur = nx ? Math.max(0.5, Math.min(2, nx.absBeat - e.absBeat)) : 1; });
+    return evs;
+  }
+  function viewFor(evs) {
+    var lo = 999, hi = 0;
+    evs.forEach(function (e) { e.pitches.forEach(function (p) { if (p < lo) lo = p; if (p > hi) hi = p; }); });
+    if (lo > hi) { lo = 55; hi = 72; }
+    lo = lo - (lo % 12); hi = hi + (12 - (hi % 12));
+    if (hi - lo < 24) hi = lo + 24;
+    if (hi - lo > 48) { hi = lo + 48; }
+    Stage.setView(lo, hi);
+  }
+  function defaultScaleSeq() {
+    var pc = +$('sc-scale').value, oct = +$('sc-oct').value, left = $('sc-hand').value === 'L';
+    var base = left ? 48 : 60, start = base + ((pc - base % 12) + 12) % 12;
+    return C.buildScaleSeq(start, oct);
+  }
+  function previewScale() {
+    if (S.listen) return;
+    var evs = evsFromSeq(defaultScaleSeq());
+    viewFor(evs); Stage.setEvents(evs, 0); Stage.clearKeys(); Stage.setHints(false);
+  }
+  function previewPiece() {
+    if (S.listen || !S.score) return;
+    var r = range(), evs;
+    try { evs = withDur(C.buildExpected(S.score, r.from, r.to, r.hands)); } catch (e) { evs = []; }
+    viewFor(evs); Stage.setEvents(evs, 0); Stage.clearKeys(); Stage.setHints(false);
+  }
+  function previewCurrent() { if (!$('tab-scales').hidden) previewScale(); else if (!$('tab-piece').hidden) previewPiece(); }
+  function syncStage() {
+    var v = S.live; if (!v) return;
+    if (v.mode === 'scale') {
+      if (v.dirty) { v.dirty = false; var evs = evsFromSeq(v.seq); viewFor(evs); Stage.setEvents(evs, v.i); Stage.setHints(true); }
+      else if (v.seq) Stage.setIndex(v.i);
+    } else Stage.setIndex(v.idx);
+  }
+  Stage.init($('stage'));
+  Stage.setHints(false);
 
   /* ---------------- listening ---------------- */
   function startListen(kind, idleMs, onDone, onProgress) {
@@ -154,9 +166,9 @@
     S.listen = { kind: kind, ons: [], started: false, idleMs: idleMs, onDone: onDone, onProgress: onProgress };
   }
   function stopListen() {
-    clearTimeout(S.idle); S.idle = null; S.listen = null; S.live = null;
-    $('sc-start').textContent = 'Start'; $('sc-start').classList.remove('rec');
-    $('pc-start').textContent = 'Start'; $('pc-start').classList.remove('rec');
+    clearTimeout(S.idle); S.idle = null; S.listen = null; S.live = null; Stage.setHints(false);
+    $('sc-start').textContent = '\u25b6 Start'; $('sc-start').classList.remove('rec');
+    $('pc-start').textContent = '\u25b6 Start'; $('pc-start').classList.remove('rec');
   }
   function finishListen() {
     var L = S.listen;
@@ -174,7 +186,8 @@
     var L = S.listen;
     if (!L) { lightKey(note, 'neu', C.noteName(note), ''); return; }
     var j = judgeLive(note);
-    lightKey(note, j.cls, C.noteName(note), j.need ? 'needed ' + j.need : '');
+    lightKey(note, j.cls, C.noteName(note), j.need || '');
+    syncStage();
     L.started = true;
     L.ons.push({ t: t, note: note, vel: vel });
     if (L.onProgress) L.onProgress(L);
@@ -187,7 +200,7 @@
     return s;
   }
   function parentDetails(lines) {
-    var d = el('details'); d.appendChild(el('summary', null, 'Details for parent'));
+    var d = el('details'); d.appendChild(el('summary', null, 'Details for grown-ups'));
     var ul = el('ul', 'plist');
     if (!lines.length) lines = ['Nothing to flag.'];
     lines.forEach(function (l) { ul.appendChild(el('li', null, l)); });
@@ -211,18 +224,19 @@
     var oct = +$('sc-oct').value, total = oct * 14 + 1;
     $('sc-result').hidden = true; clear($('sc-strip'));
     startListen('scale', 0, finishScale, function (L) {
-      $('sc-status').textContent = 'Listening\u2026 ' + C.groupPlayed(L.ons, 40).length + ' of ' + total + ' notes. Press Stop when you finish.';
+      $('sc-status').textContent = 'Great! Keep going. Press Stop when you finish.';
     });
     S.live = { mode: 'scale', tonic: +$('sc-scale').value, oct: oct, seq: null, i: 0 };
-    $('sc-start').textContent = 'Stop'; $('sc-start').classList.add('rec');
-    $('sc-status').textContent = 'Play ' + scaleLabel() + ', up and down. Press Stop when you finish.';
+    var gs = evsFromSeq(defaultScaleSeq()); viewFor(gs); Stage.setEvents(gs, 0); Stage.clearKeys(); Stage.setHints(true);
+    $('sc-start').textContent = '\u25a0 Stop'; $('sc-start').classList.add('rec');
+    $('sc-status').textContent = 'Play each note as it reaches the keys. Press Stop when you finish.';
   };
   function finishScale(ons) {
     var pc = +$('sc-scale').value, oct = +$('sc-oct').value, label = scaleLabel();
     var box = $('sc-result'); clear(box); box.hidden = false;
     var res = C.evaluateScale(ons, pc, oct);
     var fb = C.scaleFeedback(res, label.split(' ')[0]);
-    $('sc-status').textContent = 'Press Start to try again.';
+    $('sc-status').textContent = 'Press Start to play again.';
     if (res.error) {
       fb.child.forEach(function (l) { box.appendChild(el('div', 'say', l)); });
       if (fb.parent.length) box.appendChild(parentDetails(fb.parent));
@@ -230,6 +244,7 @@
     }
     var ratio = res.ok / res.total, stars = (ratio >= 0.95 && res.extra === 0) ? 3 : ratio >= 0.8 ? 2 : 1;
     box.appendChild(starsHtml(stars));
+    if (stars >= 2) Stage.confetti(stars === 3 ? 110 : 45);
     fb.child.forEach(function (l) { box.appendChild(el('div', 'say', l)); });
     box.appendChild(parentDetails(fb.parent));
     var strip = $('sc-strip'); clear(strip);
@@ -272,9 +287,11 @@
     var s = S.secs[+v];
     $('pc-from').value = s.from; $('pc-to').value = s.to; $('pc-hands').value = s.hands;
     $('pc-bar').value = s.from;
+    previewCurrent();
   }
   $('pc-section').onchange = applySection;
-  ['pc-from', 'pc-to', 'pc-hands'].forEach(function (id) { $(id).onchange = function () { $('pc-section').value = 'custom'; }; });
+  ['pc-from', 'pc-to', 'pc-hands'].forEach(function (id) { $(id).onchange = function () { $('pc-section').value = 'custom'; previewCurrent(); }; });
+  ['sc-scale', 'sc-hand', 'sc-oct'].forEach(function (id) { $(id).onchange = previewCurrent; });
   function renderErrors() {
     var ul = $('pc-errors'); clear(ul);
     (S.score ? S.score.errors : []).forEach(function (e) { ul.appendChild(el('li', null, e)); });
@@ -291,12 +308,13 @@
     if (sc.errors.length) { $('pc-status').textContent = 'The score has errors. Open parent tools to fix them first.'; return; }
     $('pc-result').hidden = true;
     startListen('piece', 0, finishPiece, function (L) {
-      $('pc-status').textContent = 'Listening\u2026 ' + L.ons.length + ' notes heard. Press Stop when you finish.';
+      $('pc-status').textContent = 'Great! Keep going. Press Stop when you finish.';
     });
     var rg = range();
-    S.live = { mode: 'piece', evs: C.buildExpected(sc, rg.from, rg.to, rg.hands), idx: 0 };
-    $('pc-start').textContent = 'Stop'; $('pc-start').classList.add('rec');
-    $('pc-status').textContent = 'Play now. Press Stop when you finish.';
+    S.live = { mode: 'piece', evs: withDur(C.buildExpected(sc, rg.from, rg.to, rg.hands)), idx: 0 };
+    viewFor(S.live.evs); Stage.setEvents(S.live.evs, 0); Stage.clearKeys(); Stage.setHints(true);
+    $('pc-start').textContent = '\u25a0 Stop'; $('pc-start').classList.add('rec');
+    $('pc-status').textContent = 'Play each note as it reaches the keys. Press Stop when you finish.';
   };
 
   function finishPiece(ons) {
@@ -305,7 +323,7 @@
     if (!ons.length) { box.appendChild(el('div', 'say', 'I did not hear any notes.')); return; }
     var r = range(), sc = S.score;
     var res = C.evaluate(sc, r.from, r.to, r.hands, ons), fb = C.feedback(res, sc);
-    if (res.stars !== null) box.appendChild(starsHtml(res.stars));
+    if (res.stars !== null) { box.appendChild(starsHtml(res.stars)); if (res.stars >= 2) Stage.confetti(res.stars === 3 ? 110 : 45); }
     fb.child.forEach(function (l) { box.appendChild(el('div', 'say', l)); });
     var heat = el('div', 'heat');
     var errs = {};
@@ -339,7 +357,7 @@
     $('pc-title').textContent = sc.title || 'Untitled score';
     $('pc-meta').textContent = sc.bars.length + ' bars, ' + checked + ' marked checked, ' + countUnknown(sc) + ' notes still unknown. Target tempo ' + sc.tempo + '.';
   }
-  function setText(t) { S.scoreText = t; store('pp.score', t); $('pc-text').value = t; parseCurrent(); renderErrors(); updateMeta(); }
+  function setText(t) { S.scoreText = t; store('pp.score', t); $('pc-text').value = t; parseCurrent(); renderErrors(); updateMeta(); previewCurrent(); }
   function msg(t) { $('pc-fillmsg').textContent = t; }
 
   function setFill(on) {
