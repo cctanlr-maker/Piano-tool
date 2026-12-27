@@ -92,6 +92,7 @@
     var v = S.live;
     if (!v) return { cls: 'neu' };
     if (v.mode === 'scale') {
+      if (v.both) return judgeBoth(v, note);
       if (!v.seq) {
         if (note % 12 === v.tonic) { v.seq = C.buildScaleSeq(note, v.oct); v.i = 1; v.dirty = true; return { cls: 'ok' }; }
         return { cls: 'bad', need: 'start on ' + plainName(60 + v.tonic) };
@@ -117,6 +118,23 @@
   }
 
 
+  /* Both hands: v.seq holds the right-hand notes; the left hand is an octave lower. */
+  function judgeBoth(v, note) {
+    if (!v.seq) {
+      if (note % 12 !== v.tonic) return { cls: 'bad', need: 'start on ' + plainName(60 + v.tonic) };
+      if (v.first === null) { v.first = note; return { cls: 'ok' }; }
+      if (note === v.first) return { cls: 'ok' };
+      v.seq = C.buildScaleSeq(Math.min(v.first, note) + 12, v.oct); v.i = 1; v.got = []; v.dirty = true;
+      return { cls: 'ok' };
+    }
+    if (v.i >= v.seq.length) return { cls: 'neu' };
+    var want = [v.seq[v.i] - 12, v.seq[v.i]];
+    if (want.indexOf(note) < 0) return { cls: 'bad', need: want.map(C.noteName).join(' + ') };
+    if (v.got.indexOf(note) < 0) v.got.push(note);
+    if (v.got.length === 2) { v.i++; v.got = []; }
+    return { cls: 'ok' };
+  }
+
   /* ---------------- written scale on a staff ---------------- */
   var KEYSP = {
     0: { 0: ['C', 0], 2: ['D', 0], 4: ['E', 0], 5: ['F', 0], 7: ['G', 0], 9: ['A', 0], 11: ['B', 0] },
@@ -134,10 +152,17 @@
     if (txt !== undefined) e.textContent = txt;
     return e;
   }
+  function bothHands() { return $('sc-hand').value === 'both'; }
   function renderStaff(seq, curIdx) {
     var box = $('sc-staff'); if (!box) return;
     clear(box);
-    var pc = +$('sc-scale').value, sp = KEYSP[pc], bass = $('sc-hand').value === 'L';
+    STAFF.notes = [];
+    if (bothHands()) { drawStaff(box, seq, false); drawStaff(box, seq.map(function (p) { return p - 12; }), true); }
+    else drawStaff(box, seq, $('sc-hand').value === 'L');
+    markStaff(curIdx || 0);
+  }
+  function drawStaff(box, seq, bass) {
+    var pc = +$('sc-scale').value, sp = KEYSP[pc];
     var step = 11, W = 1000, H = 210, bottom = 150;
     var refPos = bass ? 4 + 7 * 2 : 2 + 7 * 4;           // G2 on the bottom bass line, E4 on the bottom treble line
     var minY = bottom - 8 * step;
@@ -154,7 +179,6 @@
     root.appendChild(svgEl('text', { x: 8, y: bottom - step * 3, fill: '#ffd43b', 'font-size': 20, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, bass ? 'LH' : 'RH'));
     root.appendChild(svgEl('text', { x: 8, y: bottom - step * 3 + 22, fill: '#cfcaf0', 'font-size': 13, 'font-family': 'Open Sans,sans-serif' }, bass ? 'bass' : 'treble'));
     var n = seq.length, x0 = 100, dx = (W - 40 - x0) / n;
-    STAFF.notes = [];
     seq.forEach(function (p, k) {
       var s = sp[p % 12]; if (!s) return;
       var letter = s[0], acc = s[1], oct = Math.floor((p - acc) / 12) - 1;
@@ -172,13 +196,13 @@
       var lab = svgEl('text', { x: x, y: 196, 'text-anchor': 'middle', fill: '#cfcaf0', 'font-size': 17, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, letter + (acc > 0 ? '\u266f' : acc < 0 ? '\u266d' : ''));
       g.appendChild(lab);
       root.appendChild(g);
-      STAFF.notes.push({ head: head, lab: lab });
+      STAFF.notes.push({ k: k, head: head, lab: lab });
     });
     box.appendChild(svg);
-    markStaff(curIdx || 0);
   }
   function markStaff(cur) {
-    STAFF.notes.forEach(function (o, k) {
+    STAFF.notes.forEach(function (o) {
+      var k = o.k;
       var done = k < cur, now = k === cur;
       o.head.setAttribute('fill', done ? '#2fd47a' : now ? '#ffd43b' : '#fff');
       o.head.setAttribute('stroke', now ? '#fff' : 'none'); o.head.setAttribute('stroke-width', now ? 3 : 0);
@@ -188,7 +212,8 @@
 
   /* ---------------- stage (falling notes) ---------------- */
   function evsFromSeq(seq) {
-    return seq.map(function (p, i) { return { absBeat: i, bar: 0, pitches: [p], unknown: 0, dur: 1 }; });
+    var both = bothHands();
+    return seq.map(function (p, i) { return { absBeat: i, bar: 0, pitches: both ? [p - 12, p] : [p], unknown: 0, dur: 1 }; });
   }
   function withDur(evs) {
     evs.forEach(function (e, i) { var nx = evs[i + 1]; e.dur = nx ? Math.max(0.5, Math.min(2, nx.absBeat - e.absBeat)) : 1; });
@@ -219,6 +244,7 @@
     var r = range(), evs;
     try { evs = withDur(C.buildExpected(S.score, r.from, r.to, r.hands)); } catch (e) { evs = []; }
     viewFor(evs); Stage.setEvents(evs, 0); Stage.clearKeys(); Stage.setHints(false);
+    ScoreStaff.show($('pc-staff'), S.score, r.from, r.to, r.hands);
   }
   function previewCurrent() { if (!$('tab-scales').hidden) previewScale(); else if (!$('tab-piece').hidden) previewPiece(); }
   function syncStage() {
@@ -226,7 +252,11 @@
     if (v.mode === 'scale') {
       if (v.dirty) { v.dirty = false; var evs = evsFromSeq(v.seq); viewFor(evs); Stage.setEvents(evs, v.i); Stage.setHints(true); renderStaff(v.seq, v.i); }
       else if (v.seq) { Stage.setIndex(v.i); markStaff(v.i); }
-    } else Stage.setIndex(v.idx);
+    } else {
+      Stage.setIndex(v.idx);
+      var e = v.evs[v.idx];
+      ScoreStaff.follow(e ? { bar: e.bar, beat: e.beatInBar } : null);
+    }
   }
   Stage.init($('stage'));
   Stage.setHints(false);
@@ -297,7 +327,7 @@
     startListen('scale', 0, finishScale, function (L) {
       $('sc-status').textContent = 'Great! Keep going. Press Stop when you finish.';
     });
-    S.live = { mode: 'scale', tonic: +$('sc-scale').value, oct: oct, seq: null, i: 0 };
+    S.live = { mode: 'scale', tonic: +$('sc-scale').value, oct: oct, seq: null, i: 0, both: bothHands(), first: null, got: [] };
     var gs = evsFromSeq(defaultScaleSeq()); viewFor(gs); Stage.setEvents(gs, 0); Stage.clearKeys(); Stage.setHints(true); renderStaff(defaultScaleSeq(), 0);
     $('sc-start').textContent = '\u25a0 Stop'; $('sc-start').classList.add('rec');
     $('sc-status').textContent = 'Play each note as it reaches the keys. Press Stop when you finish.';
@@ -305,7 +335,7 @@
   function finishScale(ons) {
     var pc = +$('sc-scale').value, oct = +$('sc-oct').value, label = scaleLabel();
     var box = $('sc-result'); clear(box); box.hidden = false;
-    var res = C.evaluateScale(ons, pc, oct);
+    var res = C.evaluateScale(ons, pc, oct, bothHands());
     var fb = C.scaleFeedback(res, label.split(' ')[0]);
     $('sc-status').textContent = 'Press Start to play again.';
     if (res.error) {
@@ -325,7 +355,7 @@
       var k = kind[i], c = k === 'ok' ? 'ok' : k === 'missed' ? 'miss' : 'bad';
       strip.appendChild(el('span', 'chip ' + c, C.noteName(p)));
     });
-    addSession({ kind: 'scale', label: label + ' ' + ($('sc-hand').value === 'R' ? 'RH' : 'LH') + ' ' + oct + ' oct', acc: ratio, stars: stars });
+    addSession({ kind: 'scale', label: label + ' ' + (bothHands() ? 'both hands' : $('sc-hand').value === 'R' ? 'RH' : 'LH') + ' ' + oct + ' oct', acc: ratio, stars: stars });
   }
 
   /* ---------------- piece ---------------- */
@@ -384,6 +414,8 @@
     var rg = range();
     S.live = { mode: 'piece', evs: withDur(C.buildExpected(sc, rg.from, rg.to, rg.hands)), idx: 0 };
     viewFor(S.live.evs); Stage.setEvents(S.live.evs, 0); Stage.clearKeys(); Stage.setHints(true);
+    ScoreStaff.show($('pc-staff'), sc, rg.from, rg.to, rg.hands);
+    if (S.live.evs.length) ScoreStaff.follow({ bar: S.live.evs[0].bar, beat: S.live.evs[0].beatInBar });
     $('pc-start').textContent = '\u25a0 Stop'; $('pc-start').classList.add('rec');
     $('pc-status').textContent = 'Play each note as it reaches the keys. Press Stop when you finish.';
   };

@@ -39,7 +39,7 @@
         </select>
       </label>
       <label>Hand
-        <select id="sc-hand"><option value="R">Right hand</option><option value="L">Left hand</option></select>
+        <select id="sc-hand"><option value="R">Right hand</option><option value="L">Left hand</option><option value="both">Both hands</option></select>
       </label>
       <label>Octaves
         <select id="sc-oct"><option value="1">1</option><option value="2">2</option></select>
@@ -68,6 +68,7 @@
         <select id="pc-hands"><option value="both">Both</option><option value="R">Right only</option><option value="L">Left only</option></select>
       </label>
     </div>
+    <div id="pc-staff" class="card staff scorestaff" aria-label="Written notes" hidden></div>
     <button id="pc-start" type="button" class="primary big">▶ Start</button>
     <p id="pc-status" class="status">Press Start. Play each note as it reaches the keys. Press Stop when you finish.</p>
     <div id="pc-result" class="card result" hidden></div>
@@ -130,6 +131,7 @@
 </main>
 <script src="core.js"></script>
 <script src="stage.js"></script>
+<script src="score-staff.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

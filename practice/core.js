@@ -39,7 +39,7 @@
       var body = m[1], t = { dur: dur, beat: beat, sustain: dur };
       if (body === 'r' || body === 'R') t.rest = true;
       else if (body === '~') t.tie = true;
-      else t.p = body.split('+').map(parseNote);
+      else { t.p = body.split('+').map(parseNote); t.sp = body.split('+'); }
       out.push(t);
       beat += dur;
     });
@@ -366,18 +366,35 @@
     return up.concat(down);
   }
 
-  function evaluateScale(ons, tonicPc, octaves) {
+  /* Hands together: pair each note with the other hand's note. Consecutive scale notes are a tone or less
+     apart and the hands are an octave apart, so a child's slightly uneven hands still pair correctly. */
+  function groupHands(ons) {
+    var g = [];
+    ons.forEach(function (o) {
+      var last = g[g.length - 1];
+      if (last && last.pitches.length === 1 && o.t - last.t <= 300 && Math.abs(o.note - last.pitches[0]) >= 7) {
+        last.pitches.push(o.note);
+        last.pitches.sort(function (a, b) { return a - b; });
+      } else g.push({ t: o.t, pitches: [o.note] });
+    });
+    return g;
+  }
+
+  function evaluateScale(ons, tonicPc, octaves, both) {
     if (!ons.length) return { error: 'nonotes' };
     if (ons[0].note % 12 !== tonicPc) return { error: 'start', got: ons[0].note };
-    var seq = buildScaleSeq(ons[0].note, octaves);
-    var exp = seq.map(function (p, i) { return { absBeat: i, bar: 0, beatInBar: i, pitches: [p], graded: true }; });
-    var pl = groupPlayed(ons, 40);
+    var pl = both ? groupHands(ons) : groupPlayed(ons, 40);
+    var start = ons[0].note;
+    if (both && pl[0].pitches.length === 1 && start >= 60) start -= 12;   // only the right hand began
+    if (both && pl[0].pitches.length === 2) start = pl[0].pitches[0];
+    var seq = buildScaleSeq(both ? start + 12 : start, octaves);          // right-hand notes when both
+    var exp = seq.map(function (p, i) { return { absBeat: i, bar: 0, beatInBar: i, pitches: both ? [p - 12, p] : [p], graded: true }; });
     var pairs = align(exp, pl);
-    var res = { seq: seq, pl: pl, pairs: pairs, total: seq.length, ok: 0, wrong: [], missed: [], extra: 0, slowAt: [] };
+    var res = { both: !!both, seq: seq, pl: pl, pairs: pairs, total: seq.length, ok: 0, wrong: [], missed: [], extra: 0, slowAt: [] };
     pairs.forEach(function (x) {
       if (x.kind === 'ok') res.ok++;
-      else if (x.kind === 'wrong' || x.kind === 'partial') res.wrong.push({ i: x.e, exp: exp[x.e].pitches[0], got: pl[x.p].pitches });
-      else if (x.kind === 'missed') res.missed.push({ i: x.e, exp: exp[x.e].pitches[0] });
+      else if (x.kind === 'wrong' || x.kind === 'partial') res.wrong.push({ i: x.e, exp: exp[x.e].pitches, got: pl[x.p].pitches });
+      else if (x.kind === 'missed') res.missed.push({ i: x.e, exp: exp[x.e].pitches });
       else if (x.kind === 'extra') res.extra++;
     });
     var okp = pairs.filter(function (x) { return x.e !== null && x.p !== null && x.kind === 'ok'; });
@@ -398,12 +415,12 @@
     if (res.error === 'nonotes') return { child: ['I did not hear any notes yet.'], parent: [] };
     if (res.error === 'start') return { child: ['Start on ' + scaleName + '. Try again!'], parent: ['First note was ' + noteName(res.got) + '; the scale should start on ' + scaleName + '.'] };
     var perfect = res.ok === res.total && res.extra === 0;
-    if (perfect) child.push('Super! All ' + res.total + ' notes were right.');
+    if (perfect) child.push('Super! All ' + res.total + (res.both ? ' notes were right, in both hands.' : ' notes were right.'));
     else child.push('You played ' + res.ok + ' of ' + res.total + ' notes right. Nice try!');
     if (!perfect) child.push('Go slowly and try again.');
     if (res.slowAt.length) child.push('Try to keep the beat even at note ' + res.slowAt[0] + '.');
-    res.wrong.slice(0, 6).forEach(function (w) { parent.push('Note ' + (w.i + 1) + ': expected ' + noteName(w.exp) + ', played ' + names(w.got) + '.'); });
-    res.missed.slice(0, 6).forEach(function (w) { parent.push('Note ' + (w.i + 1) + ': ' + noteName(w.exp) + ' was missed.'); });
+    res.wrong.slice(0, 6).forEach(function (w) { parent.push('Note ' + (w.i + 1) + ': expected ' + names(w.exp) + ', played ' + names(w.got) + '.'); });
+    res.missed.slice(0, 6).forEach(function (w) { parent.push('Note ' + (w.i + 1) + ': ' + names(w.exp) + ' was missed.'); });
     if (res.extra) parent.push(res.extra + ' extra note' + (res.extra > 1 ? 's' : '') + ' played.');
     if (res.cv !== undefined) parent.push('Evenness: ' + (res.cv < 0.25 ? 'steady' : res.cv < 0.45 ? 'a little uneven' : 'uneven') + ' (typical gap ' + Math.round(res.medianMs) + ' ms).');
     if (res.slowAt.length) parent.push('Long pause before note' + (res.slowAt.length > 1 ? 's ' : ' ') + res.slowAt.join(', ') + '.');
