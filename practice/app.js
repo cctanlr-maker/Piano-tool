@@ -29,6 +29,11 @@
     score: null, saveT: null
   };
   if (typeof S.scoreText !== 'string' || !S.scoreText.trim()) S.scoreText = DEMO;
+  // Song list: each entry is one score text. 'pp.score' from the earlier one-song version becomes the first song.
+  S.songs = load('pp.songs', null);
+  if (!Array.isArray(S.songs) || !S.songs.length) S.songs = [S.scoreText];
+  S.cur = Math.min(Math.max(0, load('pp.cur', 0) | 0), S.songs.length - 1);
+  S.scoreText = S.songs[S.cur];
   if (!S.log || !S.log.days) S.log = { days: {}, sessions: [] };
 
   /* ---------------- tabs ---------------- */
@@ -81,7 +86,7 @@
     }
     S.lastAct = t;
   }
-  function saveSoon() { clearTimeout(S.saveT); S.saveT = setTimeout(function () { store('pp.v1', S.log); }, 1500); }
+  function saveSoon() { clearTimeout(S.saveT); S.saveT = setTimeout(function () { store('pp.v1', S.log); LogSync.minutes(); }, 1500); }
   document.addEventListener('visibilitychange', function () { if (document.hidden) store('pp.v1', S.log); });
 
   /* ---------------- on-screen keyboard and live feedback ---------------- */
@@ -313,6 +318,7 @@
     S.log.sessions.push(s);
     if (S.log.sessions.length > 200) S.log.sessions.splice(0, S.log.sessions.length - 200);
     store('pp.v1', S.log);
+    LogSync.add(s);
   }
 
   /* ---------------- scales ---------------- */
@@ -365,7 +371,36 @@
     sc.bars.forEach(function (b) { ['R', 'L'].forEach(function (h) { b[h].forEach(function (t) { if (t.p) t.p.forEach(function (p) { if (p === null) n++; }); }); }); });
     return n;
   }
+  function titleOf(text) { return C.parseScore(text).title || 'Untitled score'; }
+  function keep() { S.songs[S.cur] = S.scoreText; store('pp.songs', S.songs); store('pp.cur', S.cur); }
+  function renderSongs() {
+    var box = $('pc-songs'); clear(box);
+    S.songs.forEach(function (text, i) {
+      var b = el('button', null, titleOf(text)); b.type = 'button';
+      b.setAttribute('aria-pressed', i === S.cur ? 'true' : 'false');
+      b.onclick = function () { openSong(i); };
+      box.appendChild(b);
+    });
+  }
+  function openSong(i) {
+    stopListen(); setFill(false); stopSound();
+    S.cur = i; S.scoreText = S.songs[i]; S.fill.history = []; keep();
+    $('pc-section').value = 'custom'; clear($('pc-section'));
+    $('pc-result').hidden = true; msg('');
+    $('pc-status').textContent = 'Press Start. Play each note as it reaches the keys. Press Stop when you finish.';
+    renderPiece();
+  }
+  /* A file with the same title as a saved song replaces it; otherwise it is added. The demo tune is dropped. */
+  function addSong(text) {
+    var title = titleOf(text);
+    if (S.songs.length === 1 && S.songs[0] === DEMO) S.songs = [];
+    var i = S.songs.map(titleOf).indexOf(title);
+    if (i < 0) i = S.songs.push(text) - 1; else S.songs[i] = text;
+    S.cur = i; S.scoreText = text; store('pp.songs', S.songs);
+    return i;
+  }
   function renderPiece() {
+    renderSongs();
     var sc = parseCurrent();
     $('pc-title').textContent = sc.title || 'Untitled score';
     var checked = sc.bars.filter(function (b) { return b.status === 'ok'; }).length;
@@ -451,8 +486,8 @@
   /* ---- parent tools ---- */
   var parseT = null;
   $('pc-text').oninput = function () {
-    S.scoreText = this.value; store('pp.score', S.scoreText);
-    clearTimeout(parseT); parseT = setTimeout(function () { parseCurrent(); renderErrors(); updateMeta(); }, 300);
+    S.scoreText = this.value; keep();
+    clearTimeout(parseT); parseT = setTimeout(function () { parseCurrent(); renderErrors(); updateMeta(); renderSongs(); }, 300);
   };
   function updateMeta() {
     var sc = S.score;
@@ -460,7 +495,7 @@
     $('pc-title').textContent = sc.title || 'Untitled score';
     $('pc-meta').textContent = sc.bars.length + ' bars, ' + checked + ' marked checked, ' + countUnknown(sc) + ' notes still unknown. Target tempo ' + sc.tempo + '.';
   }
-  function setText(t) { S.scoreText = t; store('pp.score', t); $('pc-text').value = t; parseCurrent(); renderErrors(); updateMeta(); previewCurrent(); }
+  function setText(t) { S.scoreText = t; keep(); $('pc-text').value = t; parseCurrent(); renderErrors(); updateMeta(); previewCurrent(); }
   function msg(t) { $('pc-fillmsg').textContent = t; }
 
   function setFill(on) {
@@ -509,13 +544,29 @@
     try { navigator.clipboard.writeText(S.scoreText).then(function () { msg('Score text copied.'); }, function () { msg('Copy was blocked. Select the text and copy it by hand.'); }); }
     catch (e) { msg('Copy was blocked. Select the text and copy it by hand.'); }
   };
-  $('pc-demo').onclick = function () { S.fill.history.push(S.scoreText); setText(DEMO); renderPiece(); msg('Demo tune loaded. Use Undo fill to get your score back.'); };
+  var removeArmed = false;
+  $('pc-remove').onclick = function () {
+    var btn = this;
+    if (!removeArmed) { removeArmed = true; btn.textContent = 'Tap again to remove'; setTimeout(function () { removeArmed = false; btn.textContent = 'Remove this song'; }, 4000); return; }
+    removeArmed = false; btn.textContent = 'Remove this song';
+    S.songs.splice(S.cur, 1);
+    if (!S.songs.length) S.songs = [DEMO];
+    S.scoreText = S.songs[0]; S.cur = 0; openSong(0);
+  };
   $('pc-file').onchange = function () {
-    var f = this.files && this.files[0]; if (!f) return;
-    var rd = new FileReader();
-    rd.onload = function () { S.fill.history.push(S.scoreText); setText(String(rd.result)); renderPiece(); msg('Imported ' + f.name + '.'); };
-    rd.readAsText(f);
+    var files = Array.prototype.slice.call(this.files || []);
     this.value = '';
+    if (!files.length) return;
+    Promise.all(files.map(function (f) { return f.text(); })).then(function (texts) {
+      var bad = 0, last = null;
+      texts.forEach(function (t) {
+        var sc = C.parseScore(t);
+        if (!sc.bars.length) { bad++; return; }        // not a score file
+        last = addSong(t);
+      });
+      if (last !== null) openSong(last);
+      $('pc-status').textContent = bad ? bad + ' file(s) were not song files and were not added.' : 'Song added. Press Start.';
+    });
   };
 
   /* ---- review sound ---- */

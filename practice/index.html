@@ -54,6 +54,10 @@
 
   <!-- PIECE -->
   <section id="tab-piece" hidden>
+    <div class="songs">
+      <div id="pc-songs" class="songlist" role="group" aria-label="Choose a song"></div>
+      <label class="filebtn">➕ Add song<input id="pc-file" type="file" accept=".txt,text/plain" multiple></label>
+    </div>
     <div class="card">
       <div id="pc-title" class="title"></div>
       <div id="pc-meta" class="hint"></div>
@@ -106,9 +110,8 @@
       <textarea id="pc-text" spellcheck="false" rows="14" aria-label="Score text"></textarea>
       <ul id="pc-errors" class="errors"></ul>
       <div class="row">
-        <label class="filebtn">Import score file<input id="pc-file" type="file" accept=".txt,text/plain"></label>
         <button id="pc-copy" type="button">Copy score text</button>
-        <button id="pc-demo" type="button">Reset to demo tune</button>
+        <button id="pc-remove" type="button">Remove this song</button>
       </div>
     </details>
   </section>
@@ -126,12 +129,22 @@
       <button id="rp-clear" type="button">Clear history</button>
     </div>
     <p id="rp-msg" class="hint"></p>
-    <p class="hint">History is stored in this tablet's browser only. Clearing browser data removes it.</p>
+    <p class="hint">History is stored in this tablet's browser. Clearing browser data removes it.</p>
+    <details class="card">
+      <summary>⚙️ Grown-ups: keep a copy in Google Sheets</summary>
+      <p class="hint">Paste the web app link from your Sheet's script. Only the practice log is sent: no sound and no song files.</p>
+      <div class="row">
+        <label>Sheet link <input id="lg-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></label>
+        <button id="lg-save" type="button">Save link</button>
+      </div>
+      <p id="lg-msg" class="hint"></p>
+    </details>
   </section>
 </main>
 <script src="core.js"></script>
 <script src="stage.js"></script>
 <script src="score-staff.js"></script>
+<script src="log-sync.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -23,7 +23,7 @@ nav button[aria-selected=true]{background:linear-gradient(180deg,#ffe066,#ffc21a
 .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px;margin:12px 0;backdrop-filter:blur(6px)}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
 .row label{display:flex;flex-direction:column;gap:3px;font-size:14px;color:var(--mute);flex:1;min-width:120px;font-weight:600}
-select,input[type=number]{min-height:48px;padding:6px 10px;border-radius:14px;border:1px solid var(--line);background:rgba(10,8,40,.45);color:#fff;font-weight:600}
+select,input[type=number],input[type=url],input[type=text]{min-height:48px;padding:6px 10px;border-radius:14px;border:1px solid var(--line);background:rgba(10,8,40,.45);color:#fff;font-weight:600}
 option{color:#1b1740}
 textarea{width:100%;font:500 13px/1.5 "Roboto Mono",ui-monospace,monospace;border:1px solid var(--line);border-radius:12px;background:rgba(10,8,40,.5);padding:8px;margin-top:8px;color:#fff}
 .title{font:800 20px/1.3 Montserrat,system-ui,sans-serif}
@@ -64,6 +64,10 @@ ul.plist{margin:6px 0 0;padding-left:20px;font-size:15px}
 .staff{padding:6px 10px;background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.05))}
 .staff svg{display:block;max-height:300px}
 .scorestaff svg{max-height:none}
+.songs{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch;margin:12px 0}
+.songlist{display:flex;gap:10px;flex-wrap:wrap;flex:1}
+.songlist button{flex:1;min-width:180px;min-height:58px;font-size:19px}
+.songlist button[aria-pressed=true]{background:linear-gradient(180deg,#ffe066,#ffc21a);color:#3a2b00;border:0}
 .pager{display:flex;gap:10px;margin-top:6px}
 .pager button{flex:1;min-height:44px}
 .pager button:disabled{opacity:.35;cursor:default}
