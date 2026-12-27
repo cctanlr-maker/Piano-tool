@@ -81,6 +81,18 @@
         <button id="pc-undo" type="button">Undo fill</button>
       </div>
       <div class="row">
+        <label>Fill which hand
+          <select id="pc-fillhand"><option value="">Next unknown (right hand first)</option><option value="R">Right hand only</option><option value="L">Left hand only</option></select>
+        </label>
+      </div>
+      <div class="row">
+        <label style="flex:3">Or type the note names for this bar
+          <input id="pc-type" type="text" placeholder="e.g. E4 F4 G4 or G4+B3 (chord)" autocapitalize="characters" autocomplete="off" spellcheck="false">
+        </label>
+        <button id="pc-typego" type="button">Enter notes</button>
+      </div>
+      <p class="hint">Type one name per unknown note, in order. Use a letter and octave: E4, F#4, Bb3. Middle C is C4. Join chord notes with +, like G4+B3.</p>
+      <div class="row">
         <button id="pc-ok" type="button">Mark bar checked</button>
         <button id="pc-notok" type="button">Mark bar not checked</button>
         <button id="pc-okrange" type="button">Mark range checked</button>

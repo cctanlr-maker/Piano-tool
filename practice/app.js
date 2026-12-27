@@ -440,7 +440,7 @@
     if (S.fill.on) { setFill(false); msg('Stopped filling.'); return; }
     stopListen();
     setFill(true);
-    msg('Filling bar ' + (+$('pc-bar').value || 1) + '. Play the next unknown note(s) on the piano.');
+    msg('Filling bar ' + (+$('pc-bar').value || 1) + (($('pc-fillhand').value === 'L') ? ' (left hand)' : ($('pc-fillhand').value === 'R') ? ' (right hand)' : '') + '. Play the next unknown note(s) on the piano.');
   };
   function fillCollect(note) {
     if (S.fill.buf.indexOf(note) < 0) S.fill.buf.push(note);
@@ -448,11 +448,18 @@
     S.fill.timer = setTimeout(function () {
       var notes = S.fill.buf; S.fill.buf = [];
       var bar = +$('pc-bar').value || 1;
-      var r = C.fillNext(S.scoreText, bar, notes);
+      var r = C.fillNext(S.scoreText, bar, notes, $('pc-fillhand').value);
       if (r.filled) { S.fill.history.push(S.scoreText); setText(r.text); msg('Bar ' + bar + ': filled with ' + r.name + '.'); }
       else msg('Bar ' + bar + ' has no unknown notes left (or does not exist).');
     }, 300);
   }
+  $('pc-typego').onclick = function () {
+    var bar = +$('pc-bar').value || 1, hand = $('pc-fillhand').value;
+    var r = C.fillTyped(S.scoreText, bar, hand, $('pc-type').value);
+    if (r.count) { S.fill.history.push(S.scoreText); setText(r.text); $('pc-type').value = ''; }
+    msg(r.error ? r.error : 'Bar ' + bar + ': entered ' + r.names.join(', ') + '.');
+  };
+  $('pc-type').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); $('pc-typego').click(); } };
   $('pc-undo').onclick = function () {
     var t = S.fill.history.pop();
     if (t === undefined) { msg('Nothing to undo.'); return; }

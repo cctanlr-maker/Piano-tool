@@ -103,7 +103,7 @@
   }
 
   /* Replace the next unknown note ("?") in a bar with the notes just played. */
-  function fillNext(text, barNum, pitches) {
+  function fillNext(text, barNum, pitches, hand) {
     var lines = text.split('\n'), i = barLineIndex(lines, barNum);
     if (i < 0 || !pitches.length) return { text: text, filled: false };
     var segs = lines[i].split('|');
@@ -111,6 +111,7 @@
     for (var s = 1; s < segs.length; s++) {
       var mm = /^(\s*[RL]\s*:)(.*)$/.exec(segs[s]);
       if (!mm) continue;
+      if (hand && mm[1].replace(/[\s:]/g, '') !== hand) continue;
       var toks = mm[2].split(/(\s+)/);
       for (var k = 0; k < toks.length; k++) {
         var t = /^([^:\s]*\?[^:\s]*)(:\S*)?$/.exec(toks[k]);
@@ -123,6 +124,22 @@
       }
     }
     return { text: text, filled: false };
+  }
+
+  // Type note names for the next unknown notes of one hand, e.g. "E4 F4 G4+B3".
+  function fillTyped(text, barNum, hand, str) {
+    var words = String(str || '').trim().split(/[\s,]+/).filter(Boolean);
+    if (!words.length) return { text: text, count: 0, error: 'Type some note names first, for example E4 F4 G4.' };
+    var out = text, count = 0, names = [];
+    for (var w = 0; w < words.length; w++) {
+      var ps;
+      try { ps = words[w].split('+').map(parseNote); } catch (e) { return { text: text, count: 0, error: 'I could not read "' + words[w] + '". Use a letter and octave, like E4, F#4 or Bb3. Join chord notes with +, like G4+B3.' }; }
+      if (ps.some(function (p) { return p === null; })) return { text: text, count: 0, error: '"?" is not a note name.' };
+      var r = fillNext(out, barNum, ps, hand);
+      if (!r.filled) return { text: count ? out : text, count: count, names: names, error: count ? 'Filled ' + count + ' note(s), but bar ' + barNum + ' has no more unknown notes for that hand.' : 'Bar ' + barNum + ' has no unknown notes for that hand (or does not exist).' };
+      out = r.text; count++; names.push(r.name);
+    }
+    return { text: out, count: count, names: names };
   }
 
   function setStatus(text, barNum, status) {
@@ -394,7 +411,7 @@
   }
 
   return {
-    parseNote: parseNote, noteName: noteName, parseScore: parseScore, fillNext: fillNext, setStatus: setStatus,
+    parseNote: parseNote, noteName: noteName, parseScore: parseScore, fillNext: fillNext, fillTyped: fillTyped, setStatus: setStatus,
     buildExpected: buildExpected, groupPlayed: groupPlayed, align: align, evaluate: evaluate, feedback: feedback,
     buildScaleSeq: buildScaleSeq, evaluateScale: evaluateScale, scaleFeedback: scaleFeedback, ranges: ranges, barStatus: barStatus, MAJOR: MAJOR
   };
