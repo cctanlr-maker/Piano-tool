@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Piano Time sign-in test</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header><h1><span class="logo">🎹</span> Sign-in test</h1></header>
+  <p>This page only reads your Drive and lists what is in the PIANO SCORE folder. It changes nothing.</p>
+  <button id="signin" type="button" class="primary" disabled>Sign in with Google</button>
+  <p id="status" role="status">Loading Google sign-in…</p>
+  <ul id="files"></ul>
+  <p><a href="./">Back to Piano Time</a></p>
+</main>
+<script>
+(function () {
+  var CLIENT_ID = '933978248191-l4938abk2vln22v76nk93cu76b8gmv3c.apps.googleusercontent.com';
+  var SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+  var btn = document.getElementById('signin');
+  var list = document.getElementById('files');
+  var client = null;
+
+  function say(t) { document.getElementById('status').textContent = t; }
+
+  function drive(token, path, params) {
+    var url = 'https://www.googleapis.com/drive/v3/' + path + '?' + new URLSearchParams(params);
+    return fetch(url, { headers: { Authorization: 'Bearer ' + token } }).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error('Drive ' + r.status + ': ' + ((j.error && j.error.message) || 'unknown error'));
+        return j;
+      });
+    });
+  }
+
+  function show(token) {
+    var who = '';
+    list.textContent = '';
+    say('Signed in. Looking for PIANO SCORE…');
+    return drive(token, 'about', { fields: 'user(emailAddress)' }).then(function (a) {
+      who = a.user.emailAddress;
+      return drive(token, 'files', {
+        q: "name = 'PIANO SCORE' and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        fields: 'files(id)'
+      });
+    }).then(function (d) {
+      if (!d.files.length) { say('Signed in as ' + who + ', but no PIANO SCORE folder is visible to this account.'); return; }
+      var parents = d.files.map(function (f) { return "'" + f.id + "' in parents"; }).join(' or ');
+      return drive(token, 'files', {
+        q: '(' + parents + ') and trashed = false', fields: 'files(name)', orderBy: 'name', pageSize: 100
+      }).then(function (r) {
+        r.files.forEach(function (f) {
+          var li = document.createElement('li');
+          li.textContent = f.name;
+          list.appendChild(li);
+        });
+        say('TEST PASSED. Signed in as ' + who + '. Files in PIANO SCORE: ' + r.files.length);
+      });
+    }).catch(function (e) { say('Signed in, but reading Drive failed. ' + e.message); });
+  }
+
+  window.onGoogleReady = function () {
+    client = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID,
+      scope: SCOPE,
+      callback: function (res) {
+        if (res.error) { say('Sign-in was not completed: ' + res.error); return; }
+        if (!google.accounts.oauth2.hasGrantedAllScopes(res, SCOPE)) {
+          say('Sign-in worked, but Drive access was not ticked. Press the button again and tick it.');
+          return;
+        }
+        show(res.access_token);
+      },
+      error_callback: function (err) { say('Sign-in window problem: ' + (err.type || 'unknown')); }
+    });
+    btn.disabled = false;
+    say('Ready.');
+  };
+  btn.addEventListener('click', function () { say('Waiting for Google…'); client.requestAccessToken(); });
+})();
+</script>
+<script src="https://accounts.google.com/gsi/client" async onload="onGoogleReady()" onerror="document.getElementById('status').textContent='Google sign-in did not load. Check the internet connection.'"></script>
+</body>
+</html>
