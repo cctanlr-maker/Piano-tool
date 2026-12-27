@@ -2,7 +2,12 @@
    Unsent entries wait in a queue, so practice without Wi-Fi is sent later. */
 (function () {
   'use strict';
-  var URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+  /* Pasting on a tablet can add spaces, invisible characters or surrounding text: pick out the link itself. */
+  function cleanLink(text) {
+    var m = String(text).replace(/[\s\u00AD\u200B-\u200F\u2028-\u202F\u2060-\u2064\uFEFF\\]/g, '')
+      .match(/https:\/\/script\.google\.com\/macros\/s\/([\w-]+)\/exec/i);
+    return m ? 'https://script.google.com/macros/s/' + m[1] + '/exec' : '';
+  }
   function load(k, d) { try { var s = localStorage.getItem(k); return s ? JSON.parse(s) : d; } catch (e) { return d; } }
   function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage may be unavailable */ } }
   var busy = false, again = false, timer = null;
@@ -49,8 +54,13 @@
   var box = document.getElementById('lg-url');
   box.value = load('pp.logurl', '');
   document.getElementById('lg-save').onclick = function () {
-    var v = box.value.trim();
-    if (v && !URL_OK.test(v)) { status('That is not a Google Apps Script link. It should start with https://script.google.com and end in /exec.'); return; }
+    var raw = box.value, v = cleanLink(raw);
+    if (raw.trim() && !v) {
+      var t = raw.trim();
+      status('That is not the script link. The box has ' + t.length + ' characters, starts "' + t.slice(0, 35) + '" and ends "' + t.slice(-6) + '".');
+      return;
+    }
+    box.value = v;
     store('pp.logurl', v);
     if (!v) { store('pp.queue', []); status('Sheet link removed.'); return; }
     status('Saved. Sending\u2026');
