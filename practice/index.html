@@ -59,6 +59,11 @@
     <div class="songs">
       <div id="pc-songs" class="songlist" role="group" aria-label="Choose a song"></div>
       <label class="filebtn">➕ Add song<input id="pc-file" type="file" accept=".txt,text/plain" multiple></label>
+      <button id="pc-drivebtn" type="button">☁ Get songs from Drive</button>
+    </div>
+    <div id="pc-drive" class="card" hidden>
+      <div id="pc-drivemsg" class="hint"></div>
+      <div id="pc-drivelist" class="songlist"></div>
     </div>
     <div class="card">
       <div id="pc-title" class="title"></div>
@@ -134,7 +139,7 @@
     <p class="hint">History is stored in this tablet's browser. Clearing browser data removes it.</p>
     <details class="card">
       <summary>⚙️ Grown-ups: keep a copy in Google Sheets</summary>
-      <p class="hint">Paste the web app link from your Sheet's script. Only the practice log is sent: no sound and no song files.</p>
+      <p class="hint">Paste the web app link from your Sheet's script. Only the practice log is sent: no sound and no song files. The same link lets Songs read your "Piano scores" Drive folder, so keep it private.</p>
       <div class="row">
         <label>Sheet link <input id="lg-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></label>
         <button id="lg-save" type="button">Save link</button>

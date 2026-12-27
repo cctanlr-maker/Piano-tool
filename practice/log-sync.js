@@ -33,6 +33,19 @@
   function soon() { clearTimeout(timer); timer = setTimeout(flush, 30000); }
 
   window.LogSync = {
+    /* Song files in the parent's "Piano scores" Drive folder. */
+    scores: function () {
+      var url = load('pp.logurl', '');
+      if (!url) return Promise.reject(new Error('A grown-up needs to save the Sheet link first: My practice, then Grown-ups.'));
+      return fetch(url, { method: 'POST', body: JSON.stringify({ action: 'scores' }) })
+        .then(function (r) { return r.json(); })
+        .catch(function () { throw new Error('Could not reach Drive. Check the Wi-Fi and the script deployment.'); })
+        .then(function (r) {
+          if (!r || !r.ok) throw new Error('Drive did not accept the request.');
+          if (!Array.isArray(r.files)) throw new Error('The Sheet script is the old version. Paste the new script and deploy a new version.');
+          return r.files;
+        });
+    },
     add: function (s) {
       if (!load('pp.logurl', '')) return;
       var q = load('pp.queue', []);
