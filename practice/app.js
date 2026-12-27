@@ -569,28 +569,6 @@
     });
   };
 
-  /* ---- songs from the parent's Drive folder ---- */
-  $('pc-drivebtn').onclick = function () {
-    var panel = $('pc-drive'), list = $('pc-drivelist'), note = $('pc-drivemsg'), btn = this;
-    if (!panel.hidden) { panel.hidden = true; return; }
-    panel.hidden = false; clear(list); note.textContent = 'Looking in Drive\u2026'; btn.disabled = true;
-    window.LogSync.scores().then(function (files) {
-      var songs = files.filter(function (f) { return C.parseScore(String(f.text)).bars.length; });
-      note.textContent = songs.length ? 'Tap a song to put it on this tablet.' : 'No song files yet. Put .txt score files in the "Piano scores" folder in Drive.';
-      songs.forEach(function (f) {
-        var title = titleOf(f.text), have = S.songs.map(titleOf).indexOf(title) >= 0, armed = false;
-        var b = el('button', null, have ? title + ' (on tablet)' : title); b.type = 'button';
-        b.onclick = function () {
-          // replacing would lose the bars marked checked on this tablet, so ask for a second tap
-          if (have && !armed) { armed = true; b.textContent = 'Tap again to replace ' + title; return; }
-          openSong(addSong(f.text)); panel.hidden = true;
-          $('pc-status').textContent = 'Song added. Press Start.';
-        };
-        list.appendChild(b);
-      });
-    }).catch(function (e) { note.textContent = e.message; }).then(function () { btn.disabled = false; });
-  };
-
   /* ---- review sound ---- */
   $('pc-play').onclick = function () {
     var AC = window.AudioContext || window.webkitAudioContext;
