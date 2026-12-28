@@ -26,7 +26,7 @@
      meter: 3/4
      tempo: 86
      section: Name | fromBar | toBar | both|R|L
-     1 | R: E4:1 D4:1 C4:1 | L: r:3 | draft        (status: draft | ok | improv)
+     1 | R: E4:1 D4:1 C4:1 | L: r:3                (add "| improv" for a free bar)
      tokens: E4:1  G4+B3:2 (chord)  r:1 (rest)  ~:3 (tie)  ?:0.5 (unknown note)  ?+?:1 (unknown chord)
   */
   function parseHand(str) {
@@ -62,13 +62,13 @@
       }
       if (/^\d/.test(line)) {
         var parts = line.split('|').map(function (s) { return s.trim(); });
-        var bar = { n: parseInt(parts[0], 10), R: null, L: null, status: 'draft' };
+        var bar = { n: parseInt(parts[0], 10), R: null, L: null, status: 'ok' };
         parts.slice(1).forEach(function (f) {
           var h = /^([RL])\s*:\s*(.*)$/.exec(f);
           if (h) {
             try { bar[h[1]] = parseHand(h[2]); }
             catch (e) { sc.errors.push('Bar ' + bar.n + ' ' + h[1] + ': ' + e.message); }
-          } else if (/^(draft|ok|improv)$/i.test(f)) bar.status = f.toLowerCase();
+          } else if (/^(draft|ok|improv)$/i.test(f)) bar.status = /^improv$/i.test(f) ? 'improv' : 'ok';   // 'draft' in older files counts as correct
           else if (f) sc.errors.push('Bar ' + bar.n + ': unknown field "' + f + '"');
         });
         sc.bars.push(bar);
@@ -142,15 +142,6 @@
     return { text: out, count: count, names: names };
   }
 
-  function setStatus(text, barNum, status) {
-    var lines = text.split('\n'), i = barLineIndex(lines, barNum);
-    if (i < 0) return text;
-    var parts = lines[i].split('|').map(function (s) { return s.trim(); })
-      .filter(function (s) { return !/^(draft|ok|improv)$/i.test(s); });
-    parts.push(status);
-    lines[i] = parts.join(' | ');
-    return lines.join('\n');
-  }
 
   function barStatus(sc, n) {
     for (var i = 0; i < sc.bars.length; i++) if (sc.bars[i].n === n) return sc.bars[i];
@@ -320,7 +311,7 @@
   function feedback(res, sc) {
     var child = [], parent = [], nums = Object.keys(res.bars).map(Number).sort(function (a, b) { return a - b; });
     if (res.stars === null) {
-      child.push('Lovely playing! These bars are not marked as checked yet, so I can\u2019t score them.');
+      child.push('Lovely playing! I can\u2019t score these bars.');
     } else {
       var good = [], bad = [];
       nums.forEach(function (n) {
@@ -352,7 +343,7 @@
     var extras = res.pairs.filter(function (x) { return x.kind === 'extra'; }).length;
     if (extras) parent.push(extras + ' extra note group' + (extras > 1 ? 's' : '') + ' played that are not in the score.');
     res.hesitations.forEach(function (h) { parent.push('Paused about ' + (h.ms / 1000).toFixed(1) + ' s before bar ' + h.bar + ', beat ' + Math.round(h.beat * 10) / 10 + '.'); });
-    if (res.ungradedBars.length) parent.push('Not graded (not marked checked, or notes still unknown): bars ' + ranges(res.ungradedBars) + '.');
+    if (res.ungradedBars.length) parent.push('Not graded (improvisation, or notes still unknown): bars ' + ranges(res.ungradedBars) + '.');
     return { child: child, parent: parent };
   }
 
@@ -428,7 +419,7 @@
   }
 
   return {
-    parseNote: parseNote, noteName: noteName, parseScore: parseScore, fillNext: fillNext, fillTyped: fillTyped, setStatus: setStatus,
+    parseNote: parseNote, noteName: noteName, parseScore: parseScore, fillNext: fillNext, fillTyped: fillTyped,
     buildExpected: buildExpected, groupPlayed: groupPlayed, align: align, evaluate: evaluate, feedback: feedback,
     buildScaleSeq: buildScaleSeq, evaluateScale: evaluateScale, scaleFeedback: scaleFeedback, ranges: ranges, barStatus: barStatus, MAJOR: MAJOR
   };

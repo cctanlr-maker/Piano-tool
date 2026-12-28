@@ -165,8 +165,8 @@
 
     row.forEach(function (b, bi) {
       var bx = X0 + barW * bi;
-      var label = 'Bar ' + b.n + (b.status === 'ok' ? '' : b.status === 'improv' ? ' \u00b7 improvise' : ' \u00b7 not checked');
-      svg.appendChild(el('text', { x: bx + 8, y: rowTop + 18, fill: b.status === 'ok' ? '#8bf0b8' : '#cfcaf0', 'font-size': 14, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, label));
+      var label = 'Bar ' + b.n + (b.status === 'improv' ? ' \u00b7 improvise' : '');
+      svg.appendChild(el('text', { x: bx + 8, y: rowTop + 18, fill: '#cfcaf0', 'font-size': 14, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, label));
     });
     if (hands.length === 2) line(svg, X0, tops[0], X0, bottoms[1], 2);
     y += 10;

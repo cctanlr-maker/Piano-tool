@@ -39,6 +39,7 @@
   /* ---------------- tabs ---------------- */
   var TABS = ['scales', 'piece', 'report'];
   function showTab(name) {
+    stopSound();
     stopListen();
     setFill(false);
     TABS.forEach(function (t) {
@@ -110,6 +111,7 @@
     var k = t.rem.indexOf(note);
     if (k < 0) return false;
     t.rem.splice(k, 1);
+    t.at.push(t.i);                                   // where this note falls in the replay
     if (!expected) t.off = true;
     if (!t.rem.length) {
       if (t.off) t.since++;
@@ -118,7 +120,19 @@
     }
     return true;
   }
+  /* Only her latest attempt is scored: drop what she played there before, and close the gap in time. */
+  function dropAttempt(v, t) {
+    var ons = S.listen ? S.listen.ons : [];
+    t.at.forEach(function (at, k) { if (ons[t.start + k]) ons[t.start + k].at = at; });
+    v.replayAt = t.at[t.at.length - 1];
+    for (var i = 0; i < t.start && i < ons.length; i++) if (ons[i].at >= t.from) break;
+    if (i >= t.start || !ons[t.start]) return;
+    var gap = ons[t.start].t - ons[i].t;
+    for (var j = 0; j < i; j++) ons[j].t += gap;
+    ons.splice(i, t.start - i);
+  }
   function restartAt(v, t) {
+    dropAttempt(v, t);
     var old = v.evs.slice(t.from);
     old.forEach(function (e) { e.ok = false; e.wrong = false; e.rem = null; });
     ScoreStaff.clear(old.map(function (e) { return { bar: e.bar, beatInBar: e.beatInBar }; }));
@@ -135,7 +149,7 @@
       if (v.tries.some(function (t) { return t.from === s; })) return;
       var i = playable(v, s);
       if (!v.evs[i]) return;
-      var t = { from: s, i: i, rem: v.evs[i].pitches.slice(), off: false, since: 0 };
+      var t = { from: s, i: i, rem: v.evs[i].pitches.slice(), off: false, since: 0, at: [], start: S.listen ? S.listen.ons.length : 0 };
       if (stepTry(v, t, note, expected)) v.tries.push(t);
     });
     var back = v.tries.filter(function (t) { return t.off && t.since >= 2; }).sort(function (a, b) { return b.from - a.from; })[0];
@@ -358,11 +372,13 @@
     if (S.fill.on) { lightKey(note, 'neu', C.noteName(note), ''); fillCollect(note); return; }
     var L = S.listen;
     if (!L) { lightKey(note, 'neu', C.noteName(note), ''); return; }
+    var at = S.live ? S.live.idx : 0;
     var j = judgeLive(note);
+    if (S.live && S.live.replayAt !== undefined) { at = S.live.replayAt; delete S.live.replayAt; }
     lightKey(note, j.cls, C.noteName(note), j.need || '');
     syncStage();
     L.started = true;
-    L.ons.push({ t: t, note: note, vel: vel });
+    L.ons.push({ t: t, note: note, vel: vel, at: at });
     if (L.onProgress) L.onProgress(L);
   }
 
@@ -486,8 +502,7 @@
     renderSongs();
     var sc = parseCurrent();
     $('pc-title').textContent = sc.title || 'Untitled score';
-    var checked = sc.bars.filter(function (b) { return b.status === 'ok'; }).length;
-    $('pc-meta').textContent = sc.bars.length + ' bars, ' + checked + ' marked checked, ' + countUnknown(sc) + ' notes still unknown. Target tempo ' + sc.tempo + '.';
+    $('pc-meta').textContent = sc.bars.length + ' bars, ' + countUnknown(sc) + ' notes still unknown. Target tempo ' + sc.tempo + '.';
     var sel = $('pc-section'), prev = sel.value; clear(sel);
     var nums = sc.bars.map(function (b) { return b.n; });
     var lo = nums.length ? Math.min.apply(null, nums) : 1, hi = nums.length ? Math.max.apply(null, nums) : 1;
@@ -521,6 +536,7 @@
   }
 
   $('pc-start').onclick = function () {
+    stopSound();
     if (S.listen) { finishListen(); return; }
     setFill(false);
     var sc = parseCurrent(); renderErrors();
@@ -559,7 +575,7 @@
       heat.appendChild(s);
     }
     box.appendChild(heat);
-    box.appendChild(el('div', 'hint', 'Green: all right. Amber and red: practise. Grey: not graded yet.'));
+    box.appendChild(el('div', 'hint', 'Green: all right. Amber and red: practise. Grey: not graded.'));
     box.appendChild(parentDetails(fb.parent));
     addSession({
       kind: 'piece', label: (sc.title || 'Piece') + ' bars ' + r.from + '\u2013' + r.to + ' (' + (r.hands === 'both' ? 'both hands' : r.hands === 'R' ? 'RH' : 'LH') + ')',
@@ -575,9 +591,8 @@
   };
   function updateMeta() {
     var sc = S.score;
-    var checked = sc.bars.filter(function (b) { return b.status === 'ok'; }).length;
     $('pc-title').textContent = sc.title || 'Untitled score';
-    $('pc-meta').textContent = sc.bars.length + ' bars, ' + checked + ' marked checked, ' + countUnknown(sc) + ' notes still unknown. Target tempo ' + sc.tempo + '.';
+    $('pc-meta').textContent = sc.bars.length + ' bars, ' + countUnknown(sc) + ' notes still unknown. Target tempo ' + sc.tempo + '.';
   }
   function setText(t) { S.scoreText = t; keep(); $('pc-text').value = t; parseCurrent(); renderErrors(); updateMeta(); previewCurrent(); }
   function msg(t) { $('pc-fillmsg').textContent = t; }
@@ -616,14 +631,6 @@
     if (t === undefined) { msg('Nothing to undo.'); return; }
     setText(t); msg('Undone.');
   };
-  function setBarStatus(n, st) { setText(C.setStatus(S.scoreText, n, st)); }
-  $('pc-ok').onclick = function () { var n = +$('pc-bar').value || 1; setBarStatus(n, 'ok'); msg('Bar ' + n + ' marked checked.'); };
-  $('pc-notok').onclick = function () { var n = +$('pc-bar').value || 1; setBarStatus(n, 'draft'); msg('Bar ' + n + ' marked not checked.'); };
-  $('pc-okrange').onclick = function () {
-    var r = range(), sc = parseCurrent(), t = S.scoreText, c = 0;
-    sc.bars.forEach(function (b) { if (b.n >= r.from && b.n <= r.to && b.status !== 'improv') { t = C.setStatus(t, b.n, 'ok'); c++; } });
-    setText(t); msg(c + ' bars marked checked (improvisation bars are skipped).');
-  };
   $('pc-copy').onclick = function () {
     try { navigator.clipboard.writeText(S.scoreText).then(function () { msg('Score text copied.'); }, function () { msg('Copy was blocked. Select the text and copy it by hand.'); }); }
     catch (e) { msg('Copy was blocked. Select the text and copy it by hand.'); }
@@ -654,36 +661,71 @@
   };
 
   /* ---- review sound ---- */
-  $('pc-play').onclick = function () {
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) { msg('This browser cannot play sound.'); return; }
-    stopSound();
-    var r = range(), sc = parseCurrent(), spb = 60 / (sc.tempo || 80);
-    S.ac = new AC();
-    var base = S.ac.currentTime + 0.2, played = 0;
+  /* The piano sounds the notes itself when it can take them over USB. Otherwise the device makes a simple tone. */
+  function pianoOut() {
+    var pick = null;
+    if (S.access && S.access.outputs) S.access.outputs.forEach(function (o) {
+      var name = (o.name || '') + ' ' + (o.manufacturer || '');
+      if (o.state === 'disconnected' || /through/i.test(name)) return;
+      if (!pick || /casio/i.test(name)) pick = o;
+    });
+    return pick;
+  }
+  function rangeNotes(r, sc) {
+    var spb = 60 / (sc.tempo || 80), out = [];
     sc.bars.forEach(function (b) {
       if (b.n < r.from || b.n > r.to) return;
       ['R', 'L'].forEach(function (h) {
         if ((r.hands === 'R' && h === 'L') || (r.hands === 'L' && h === 'R')) return;
         b[h].forEach(function (t) {
           if (!t.p) return;
-          var when = base + ((b.n - r.from) * sc.beats + t.beat) * spb, dur = Math.min(t.sustain * spb, 2.5);
-          t.p.forEach(function (p) {
-            if (p === null) return;
-            var o = S.ac.createOscillator(), g = S.ac.createGain();
-            o.type = 'triangle'; o.frequency.value = 440 * Math.pow(2, (p - 69) / 12);
-            g.gain.setValueAtTime(0.0001, when);
-            g.gain.linearRampToValueAtTime(0.22, when + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.0005, when + dur);
-            o.connect(g); g.connect(S.ac.destination);
-            o.start(when); o.stop(when + dur + 0.05); played++;
-          });
+          var at = ((b.n - r.from) * sc.beats + t.beat) * spb;
+          t.p.forEach(function (p) { if (p !== null) out.push({ p: p, at: at, len: t.sustain * spb }); });
         });
       });
     });
-    msg('Playing ' + played + ' known notes. Unknown (?) notes are silent.');
+    return out;
+  }
+  var playing = null;                                 // { out, timers, held } while the piano is playing
+  function playOnPiano(out, notes) {
+    var run = playing = { out: out, timers: [], held: {} };
+    notes.forEach(function (n) {
+      var on = 200 + n.at * 1000;
+      run.timers.push(setTimeout(function () { run.held[n.p] = true; out.send([0x90, n.p, 70]); }, on));
+      run.timers.push(setTimeout(function () { delete run.held[n.p]; out.send([0x80, n.p, 0]); }, on + n.len * 950));   // released just before a repeat
+    });
+  }
+  function playTone(AC, notes) {
+    S.ac = new AC();
+    var base = S.ac.currentTime + 0.2;
+    notes.forEach(function (n) {
+      var when = base + n.at, dur = Math.min(n.len, 2.5);
+      var o = S.ac.createOscillator(), g = S.ac.createGain();
+      o.type = 'triangle'; o.frequency.value = 440 * Math.pow(2, (n.p - 69) / 12);
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.linearRampToValueAtTime(0.22, when + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0005, when + dur);
+      o.connect(g); g.connect(S.ac.destination);
+      o.start(when); o.stop(when + dur + 0.05);
+    });
+  }
+  $('pc-play').onclick = function () {
+    var out = pianoOut(), AC = window.AudioContext || window.webkitAudioContext;
+    if (!out && !AC) { msg('This browser cannot play sound.'); return; }
+    stopListen(); stopSound();
+    var notes = rangeNotes(range(), parseCurrent());
+    if (out) playOnPiano(out, notes); else playTone(AC, notes);
+    msg('Playing ' + notes.length + ' known notes ' + (out ? 'on the piano.' : 'on this device. Connect the piano to hear it there.') + ' Unknown (?) notes are silent.');
   };
-  function stopSound() { if (S.ac) { try { S.ac.close(); } catch (e) { /* already closed */ } S.ac = null; } }
+  function stopSound() {
+    if (playing) {
+      playing.timers.forEach(clearTimeout);
+      var held = playing.out, keys = Object.keys(playing.held);
+      keys.forEach(function (p) { held.send([0x80, +p, 0]); });
+      playing = null;
+    }
+    if (S.ac) { try { S.ac.close(); } catch (e) { /* already closed */ } S.ac = null; }
+  }
   $('pc-stopsound').onclick = function () { stopSound(); msg('Sound stopped.'); };
 
   /* ---------------- report ---------------- */
