@@ -45,7 +45,7 @@
       $('tab-' + t).hidden = t !== name;
       $('b-' + t).setAttribute('aria-selected', t === name ? 'true' : 'false');
     });
-    $('kb-card').hidden = name === 'report';
+    $('kb-card').hidden = name !== 'scales';   // Songs: read the score, no falling note names
     if (name === 'report') renderReport();
     if (name === 'piece') renderPiece();
     previewCurrent();
@@ -93,6 +93,7 @@
   function lightKey(n, cls, name, need) { Stage.press(n, cls, name, need); }
   function releaseKey(n) { Stage.release(n); }
   function plainName(p) { return C.noteName(p).replace(/[0-9-]/g, ''); }
+  function markWrong(e) { e.wrong = true; if (!e.rem) e.rem = e.pitches.slice(); ScoreStaff.wrong(e); }
   function judgeLive(note) {
     var v = S.live;
     if (!v) return { cls: 'neu' };
@@ -112,13 +113,27 @@
     if (e.unknown > 0 || !e.pitches.length) { v.idx++; return { cls: 'neu' }; }
     if (!e.rem) e.rem = e.pitches.slice();
     var k = e.rem.indexOf(note);
-    if (k >= 0) { e.rem.splice(k, 1); if (!e.rem.length) v.idx++; return { cls: 'ok' }; }
-    var nx = v.evs[v.idx + 1];
-    if (nx && nx.unknown === 0 && nx.pitches.indexOf(note) >= 0) {
-      v.idx++; nx.rem = nx.pitches.slice(); nx.rem.splice(nx.rem.indexOf(note), 1);
-      if (!nx.rem.length) v.idx++;
+    if (k >= 0) { e.rem.splice(k, 1); if (!e.rem.length) { v.idx++; e.ok = true; ScoreStaff.done(e); } return { cls: 'ok' }; }
+    /* Already marked wrong and she carries on: follow her, up to two beats ahead. The missed beats stay red. */
+    if (e.wrong) {
+      for (var j = 1; j <= 2; j++) {
+        var nx = v.evs[v.idx + j];
+        if (!nx || nx.unknown > 0 || nx.pitches.indexOf(note) < 0) continue;
+        for (var i = 1; i < j; i++) markWrong(v.evs[v.idx + i]);
+        v.idx += j; nx.rem = nx.pitches.slice(); nx.rem.splice(nx.rem.indexOf(note), 1);
+        if (!nx.rem.length) { v.idx++; nx.ok = true; ScoreStaff.done(nx); }
+        return { cls: 'ok' };
+      }
+    }
+    /* She goes back to fix a red note. */
+    for (var b = v.idx - 1; b >= 0; b--) {
+      var old = v.evs[b];
+      if (!old.wrong || old.ok || !old.rem || old.rem.indexOf(note) < 0) continue;
+      old.rem.splice(old.rem.indexOf(note), 1);
+      if (!old.rem.length) { old.ok = true; ScoreStaff.done(old); }
       return { cls: 'ok' };
     }
+    markWrong(e);
     return { cls: 'bad', need: e.rem.map(C.noteName).join(' + ') };
   }
 
@@ -403,7 +418,7 @@
     S.cur = i; S.scoreText = S.songs[i]; S.fill.history = []; keep();
     $('pc-section').value = 'custom'; clear($('pc-section'));
     $('pc-result').hidden = true; msg('');
-    $('pc-status').textContent = 'Press Start. Play each note as it reaches the keys. Press Stop when you finish.';
+    $('pc-status').textContent = 'Press Start. Read the music and play. Green notes are right. Red notes need another try. Press Stop when you finish.';
     renderPiece();
   }
   /* A file with the same title as a saved song replaces it; otherwise it is added. The demo tune is dropped. */
@@ -468,7 +483,7 @@
     ScoreStaff.show($('pc-staff'), sc, rg.from, rg.to, rg.hands);
     if (S.live.evs.length) ScoreStaff.follow({ bar: S.live.evs[0].bar, beat: S.live.evs[0].beatInBar });
     $('pc-start').textContent = '\u25a0 Stop'; $('pc-start').classList.add('rec');
-    $('pc-status').textContent = 'Play each note as it reaches the keys. Press Stop when you finish.';
+    $('pc-status').textContent = 'Read the music and play. Press Stop when you finish.';
   };
 
   function finishPiece(ons) {

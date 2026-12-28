@@ -6,7 +6,8 @@
   var LIDX = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
   var W = 1000, X0 = 72, STEP = 8, PER = 4;
   var LINE = 'rgba(255,255,255,.55)';
-  var st = { box: null, sc: null, from: 1, to: 1, hands: 'both', page: 0, cur: null, notes: [] };
+  var st = { box: null, sc: null, from: 1, to: 1, hands: 'both', page: 0, cur: null, notes: [], hit: {}, bad: {} };
+  function key(bar, beat) { return bar + ':' + (+beat).toFixed(3); }
 
   function el(tag, attrs, txt) {
     var e = document.createElementNS(NS, tag);
@@ -104,7 +105,7 @@
       var hi = 8, lo = 0;                                 // extent in staff steps above the bottom line
       shown.forEach(function (b) { var refPos = refFor(h, b); b[h].forEach(function (t) { (t.sp || []).forEach(function (s) { var n = spell(s); if (n) { hi = Math.max(hi, n.pos - refPos); lo = Math.min(lo, n.pos - refPos); } }); }); });
       var bottom = y + 26 + Math.max(hi + 5, 14) * STEP;
-      var nameY = bottom + (Math.max(-lo, 2) + 4) * STEP + 8;
+      var below = bottom + (Math.max(-lo, 2) + 4) * STEP;
       var g = el('g', {});
       svg.appendChild(g);
       var x1 = X0 + barW * shown.length;
@@ -114,7 +115,7 @@
       g.appendChild(el('text', { x: 6, y: bottom - STEP * 4 + 18, fill: '#cfcaf0', 'font-size': 13 }, h === 'R' ? 'treble' : 'bass'));
       tops.push(bottom - STEP * 8); bottoms.push(bottom);
 
-      var last = null, maxNames = 0;                      // previous chord, for ties
+      var last = null;                                    // previous chord, for ties
       shown.forEach(function (b, bi) {
         var bx = X0 + barW * bi, seen = {}, refPos = refFor(h, b);    // bottom line: E4 treble, G2 bass
         if (h === 'R' && refPos === 18) g.appendChild(el('text', { x: bx + 6, y: bottom - STEP * 8 - 8, fill: '#ffd43b', 'font-size': 13, 'font-weight': 700 }, 'bass clef'));
@@ -131,16 +132,13 @@
             var top = ps.filter(Boolean)[0];
             if (top) { var ty = bottom - (top.pos - refPos) * STEP + 14; path(g, 'M' + (last.x + 6) + ' ' + ty + 'Q' + (last.x + x) / 2 + ' ' + (ty + 14) + ' ' + (x - 6) + ' ' + ty, 2); }
           } else {
-            names.reverse().forEach(function (nm, k) {
-              g.appendChild(el('text', { x: x, y: nameY + k * 17, 'text-anchor': 'middle', fill: '#cfcaf0', 'font-size': 16, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, nm));
-            });
-            maxNames = Math.max(maxNames, names.length);
-            st.notes.push({ bar: b.n, beat: t.beat, heads: heads });
+            var k = key(b.n, t.beat);
+            st.notes.push({ bar: b.n, beat: t.beat, key: k, heads: heads });
           }
           last = { sp: sp, x: x };
         });
       });
-      y = nameY + Math.max(2, maxNames) * 17 + 4;
+      y = below + 8;
     });
 
     shown.forEach(function (b, bi) {
@@ -167,11 +165,10 @@
     paint();
   }
 
+  /* Green: played correctly. Red: played wrongly and not yet put right. */
   function paint() {
-    if (!st.cur) return;
     st.notes.forEach(function (n) {
-      var d = n.bar - st.cur.bar || n.beat - st.cur.beat;
-      var col = d < -1e-6 ? '#2fd47a' : d < 1e-6 ? '#ffd43b' : '#fff';
+      var col = st.hit[n.key] ? '#2fd47a' : st.bad[n.key] ? '#ff5252' : '#fff';
       n.heads.forEach(function (h) { h.e.setAttribute('stroke', col); h.e.setAttribute('fill', h.hollow ? 'none' : col); });
     });
   }
@@ -179,7 +176,7 @@
   window.ScoreStaff = {
     show: function (box, sc, from, to, hands) {
       if (from !== st.from || to !== st.to || hands !== st.hands) st.page = 0;
-      st.box = box; st.sc = sc; st.from = from; st.to = to; st.hands = hands; st.cur = null;
+      st.box = box; st.sc = sc; st.from = from; st.to = to; st.hands = hands; st.cur = null; st.hit = {}; st.bad = {};
       draw();
     },
     /* Move to the note now expected: { bar, beat }, or null when the player has passed the last note. */
@@ -190,6 +187,9 @@
       var i = all.map(function (b) { return b.n; }).indexOf(st.cur.bar);
       var p = i < 0 ? st.page : Math.floor(i / PER);
       if (p !== st.page) { st.page = p; draw(); } else paint();
-    }
+    },
+    /* Light up a beat that was played correctly. */
+    done: function (e) { st.hit[key(e.bar, e.beatInBar)] = true; paint(); },
+    wrong: function (e) { st.bad[key(e.bar, e.beatInBar)] = true; paint(); }
   };
 })();
