@@ -94,6 +94,55 @@
   function releaseKey(n) { Stage.release(n); }
   function plainName(p) { return C.noteName(p).replace(/[0-9-]/g, ''); }
   function markWrong(e) { e.wrong = true; if (!e.rem) e.rem = e.pitches.slice(); ScoreStaff.wrong(e); }
+  /* After a slip she often starts again from the top of this bar, or of the bar before.
+     Each such restart is tracked beside the normal cursor. It is taken once two beats have matched,
+     counting from the first note that did not fit where she was. The score is then cleared from there. */
+  function playable(v, i) { while (v.evs[i] && (v.evs[i].unknown > 0 || !v.evs[i].pitches.length)) i++; return i; }
+  function barStarts(v) {
+    var at = Math.min(v.idx, v.evs.length - 1), out = [];
+    for (var n = 0; n < 2 && at >= 0; n++) {
+      while (at > 0 && v.evs[at - 1].bar === v.evs[at].bar) at--;
+      out.push(at); at--;
+    }
+    return out;
+  }
+  function stepTry(v, t, note, expected) {
+    var k = t.rem.indexOf(note);
+    if (k < 0) return false;
+    t.rem.splice(k, 1);
+    if (!expected) t.off = true;
+    if (!t.rem.length) {
+      if (t.off) t.since++;
+      t.i = playable(v, t.i + 1);
+      t.rem = v.evs[t.i] ? v.evs[t.i].pitches.slice() : [];
+    }
+    return true;
+  }
+  function restartAt(v, t) {
+    var old = v.evs.slice(t.from);
+    old.forEach(function (e) { e.ok = false; e.wrong = false; e.rem = null; });
+    ScoreStaff.clear(old.map(function (e) { return { bar: e.bar, beatInBar: e.beatInBar }; }));
+    for (var i = t.from; i < t.i; i++) { var e = v.evs[i]; if (e.unknown > 0 || !e.pitches.length) continue; e.ok = true; ScoreStaff.done(e); }
+    if (v.evs[t.i]) v.evs[t.i].rem = t.rem.slice();
+    v.idx = t.i; v.tries = [];
+  }
+  function judgePiece(v, note) {
+    var cur = v.evs[v.idx];
+    var expected = !!cur && (cur.rem || cur.pitches).indexOf(note) >= 0;
+    var starts = v.evs.length ? barStarts(v).filter(function (s) { return s < v.idx; }) : [];
+    v.tries = (v.tries || []).filter(function (t) { return stepTry(v, t, note, expected); });
+    starts.forEach(function (s) {
+      if (v.tries.some(function (t) { return t.from === s; })) return;
+      var i = playable(v, s);
+      if (!v.evs[i]) return;
+      var t = { from: s, i: i, rem: v.evs[i].pitches.slice(), off: false, since: 0 };
+      if (stepTry(v, t, note, expected)) v.tries.push(t);
+    });
+    var back = v.tries.filter(function (t) { return t.off && t.since >= 2; }).sort(function (a, b) { return b.from - a.from; })[0];
+    if (back) { restartAt(v, back); return { cls: 'ok' }; }
+    return judgeNote(v, note);
+  }
+
   function judgeLive(note) {
     var v = S.live;
     if (!v) return { cls: 'neu' };
@@ -108,6 +157,9 @@
       if (v.i >= v.seq.length) return { cls: 'neu' };
       return { cls: 'bad', need: C.noteName(v.seq[v.i]) };
     }
+    return judgePiece(v, note);
+  }
+  function judgeNote(v, note) {
     var e = v.evs[v.idx];
     if (!e) return { cls: 'neu' };
     if (e.unknown > 0 || !e.pitches.length) { v.idx++; return { cls: 'neu' }; }
@@ -484,6 +536,7 @@
     if (S.live.evs.length) ScoreStaff.follow({ bar: S.live.evs[0].bar, beat: S.live.evs[0].beatInBar });
     $('pc-start').textContent = '\u25a0 Stop'; $('pc-start').classList.add('rec');
     $('pc-status').textContent = 'Read the music and play. Press Stop when you finish.';
+    $('pc-staff').scrollIntoView({ block: 'start', behavior: 'smooth' });   // both rows on screen while she plays
   };
 
   function finishPiece(ons) {

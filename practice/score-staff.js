@@ -4,7 +4,7 @@
   'use strict';
   var NS = 'http://www.w3.org/2000/svg';
   var LIDX = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
-  var W = 1000, X0 = 72, STEP = 8, PER = 4;
+  var W = 1000, X0 = 72, STEP = 8, PER = 4, ROWS = 2;
   var LINE = 'rgba(255,255,255,.55)';
   var st = { box: null, sc: null, from: 1, to: 1, hands: 'both', page: 0, cur: null, notes: [], hit: {}, bad: {} };
   function key(bar, beat) { return bar + ':' + (+beat).toFixed(3); }
@@ -24,7 +24,8 @@
   function sym(acc) { return acc > 0 ? '\u266f' : acc < 0 ? '\u266d' : '\u266e'; }
 
   function bars() { return st.sc.bars.filter(function (b) { return b.n >= st.from && b.n <= st.to; }); }
-  function pages() { return Math.max(1, Math.ceil(bars().length / PER)); }
+  function pages() { return Math.max(1, Math.ceil(bars().length / PER)); }   // rows of four bars
+  function lastPage() { return Math.max(0, pages() - ROWS); }
 
   function line(g, x1, y1, x2, y2, w, col) { g.appendChild(el('line', { x1: x1, y1: y1, x2: x2, y2: y2, stroke: col || LINE, 'stroke-width': w || 1.6 })); }
   function path(g, d, w, col, fill) { g.appendChild(el('path', { d: d, stroke: col || '#fff', 'stroke-width': w, fill: fill || 'none', 'stroke-linecap': 'round' })); }
@@ -94,32 +95,45 @@
     st.notes = [];
     box.hidden = !all.length;
     if (!all.length) return;
-    st.page = Math.min(Math.max(0, st.page), pages() - 1);
-    var shown = all.slice(st.page * PER, st.page * PER + PER);
+    st.page = Math.min(Math.max(0, st.page), lastPage());
+    var shown = all.slice(st.page * PER, st.page * PER + PER * ROWS);
     var hands = st.hands === 'both' ? ['R', 'L'] : [st.hands];
     var beats = st.sc.beats, barW = (W - X0 - 8) / PER;
-    var svg = el('svg', { width: '100%', role: 'img', 'aria-label': 'Written notes, bars ' + shown[0].n + ' to ' + shown[shown.length - 1].n });
-    var y = 0, tops = [], bottoms = [];
+    var svg = el('svg', { width: '100%', role: 'img', 'aria-label': 'Written notes, bars ' + shown[0].n + ' to ' + shown[shown.length - 1].n, style: 'max-height:82vh' });
+    var y = 0, carry = {};                               // carry: last chord per hand, so a tie can cross rows
 
+    /* A note tied over from the row that has just rolled away still needs its pitch. */
+    hands.forEach(function (h) {
+      all.slice(0, st.page * PER).forEach(function (b) {
+        b[h].forEach(function (t) { if (t.rest) carry[h] = null; else if (!t.tie && t.sp) carry[h] = { sp: t.sp, x: X0, y: -1 }; });
+      });
+    });
+
+    for (var r = 0; r < ROWS && r * PER < shown.length; r++) drawRow(shown.slice(r * PER, r * PER + PER));
+
+    function drawRow(row) {
+    var tops = [], bottoms = [], rowTop = y;
+    y += 24;                                             // room for the bar labels
     hands.forEach(function (h) {
       var hi = 8, lo = 0;                                 // extent in staff steps above the bottom line
-      shown.forEach(function (b) { var refPos = refFor(h, b); b[h].forEach(function (t) { (t.sp || []).forEach(function (s) { var n = spell(s); if (n) { hi = Math.max(hi, n.pos - refPos); lo = Math.min(lo, n.pos - refPos); } }); }); });
-      var bottom = y + 26 + Math.max(hi + 5, 14) * STEP;
+      row.forEach(function (b) { var refPos = refFor(h, b); b[h].forEach(function (t) { (t.sp || []).forEach(function (s) { var n = spell(s); if (n) { hi = Math.max(hi, n.pos - refPos); lo = Math.min(lo, n.pos - refPos); } }); }); });
+      var bottom = y + 10 + Math.max(hi + 5, 14) * STEP;
       var below = bottom + (Math.max(-lo, 2) + 4) * STEP;
       var g = el('g', {});
       svg.appendChild(g);
-      var x1 = X0 + barW * shown.length;
+      var x1 = X0 + barW * row.length;
       for (var i = 0; i < 5; i++) line(g, X0, bottom - i * STEP * 2, x1, bottom - i * STEP * 2);
       line(g, X0, bottom - STEP * 8, X0, bottom);
       g.appendChild(el('text', { x: 6, y: bottom - STEP * 4, fill: '#ffd43b', 'font-size': 19, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, h === 'R' ? 'RH' : 'LH'));
       g.appendChild(el('text', { x: 6, y: bottom - STEP * 4 + 18, fill: '#cfcaf0', 'font-size': 13 }, h === 'R' ? 'treble' : 'bass'));
       tops.push(bottom - STEP * 8); bottoms.push(bottom);
 
-      var last = null;                                    // previous chord, for ties
-      shown.forEach(function (b, bi) {
+      var last = carry[h] || null, maxNames = 0;          // previous chord, for ties
+      row.forEach(function (b, bi) {
         var bx = X0 + barW * bi, seen = {}, refPos = refFor(h, b);    // bottom line: E4 treble, G2 bass
         if (h === 'R' && refPos === 18) g.appendChild(el('text', { x: bx + 6, y: bottom - STEP * 8 - 8, fill: '#ffd43b', 'font-size': 13, 'font-weight': 700 }, 'bass clef'));
         line(g, bx + barW, bottom - STEP * 8, bx + barW, bottom);
+        var named = false;                                  // letter name under the first note of the bar only
         b[h].forEach(function (t) {
           var frac = t.dur >= beats ? 0.5 : t.beat / beats;
           var x = t.dur >= beats ? bx + barW / 2 : bx + 34 + frac * (barW - 42);
@@ -130,33 +144,44 @@
           var heads = drawChord(g, x, bottom, refPos, ps, t.dur, seen, names);
           if (t.tie) {
             var top = ps.filter(Boolean)[0];
-            if (top) { var ty = bottom - (top.pos - refPos) * STEP + 14; path(g, 'M' + (last.x + 6) + ' ' + ty + 'Q' + (last.x + x) / 2 + ' ' + (ty + 14) + ' ' + (x - 6) + ' ' + ty, 2); }
+            if (top) { var ty = bottom - (top.pos - refPos) * STEP + 14, x0 = last.y === rowTop ? last.x + 6 : X0; path(g, 'M' + x0 + ' ' + ty + 'Q' + (x0 + x) / 2 + ' ' + (ty + 14) + ' ' + (x - 6) + ' ' + ty, 2); }
           } else {
             var k = key(b.n, t.beat);
             st.notes.push({ bar: b.n, beat: t.beat, key: k, heads: heads });
+            if (!named) {
+              named = true;
+              names.reverse().forEach(function (nm, i) {
+                g.appendChild(el('text', { x: x, y: below + 8 + i * 17, 'text-anchor': 'middle', 'class': 'firstname', fill: '#ffd43b', 'font-size': 16, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, nm));
+              });
+              maxNames = Math.max(maxNames, names.length);
+            }
           }
-          last = { sp: sp, x: x };
+          last = { sp: sp, x: x, y: rowTop };
         });
       });
-      y = below + 8;
+      carry[h] = last;
+      y = below + 8 + maxNames * 17;
     });
 
-    shown.forEach(function (b, bi) {
+    row.forEach(function (b, bi) {
       var bx = X0 + barW * bi;
       var label = 'Bar ' + b.n + (b.status === 'ok' ? '' : b.status === 'improv' ? ' \u00b7 improvise' : ' \u00b7 not checked');
-      svg.appendChild(el('text', { x: bx + 8, y: 18, fill: b.status === 'ok' ? '#8bf0b8' : '#cfcaf0', 'font-size': 14, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, label));
+      svg.appendChild(el('text', { x: bx + 8, y: rowTop + 18, fill: b.status === 'ok' ? '#8bf0b8' : '#cfcaf0', 'font-size': 14, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, label));
     });
     if (hands.length === 2) line(svg, X0, tops[0], X0, bottoms[1], 2);
+    y += 10;
+    }
+
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + y);
     box.appendChild(svg);
 
-    if (pages() > 1) {
+    if (lastPage() > 0) {
       var nav = document.createElement('div');
       nav.className = 'pager';
       [['\u25c0 Back', -1], ['Next \u25b6', 1]].forEach(function (p) {
         var btn = document.createElement('button');
         btn.type = 'button'; btn.textContent = p[0];
-        btn.disabled = st.page + p[1] < 0 || st.page + p[1] >= pages();
+        btn.disabled = st.page + p[1] < 0 || st.page + p[1] > lastPage();
         btn.onclick = function () { st.page += p[1]; draw(); };
         nav.appendChild(btn);
       });
@@ -185,11 +210,13 @@
       var all = bars();
       st.cur = cur || { bar: st.to + 1, beat: 0 };
       var i = all.map(function (b) { return b.n; }).indexOf(st.cur.bar);
-      var p = i < 0 ? st.page : Math.floor(i / PER);
+      var p = i < 0 ? st.page : Math.min(Math.floor(i / PER), lastPage());
       if (p !== st.page) { st.page = p; draw(); } else paint();
     },
     /* Light up a beat that was played correctly. */
     done: function (e) { st.hit[key(e.bar, e.beatInBar)] = true; paint(); },
-    wrong: function (e) { st.bad[key(e.bar, e.beatInBar)] = true; paint(); }
+    wrong: function (e) { st.bad[key(e.bar, e.beatInBar)] = true; paint(); },
+    /* She has started again: these beats go back to white. */
+    clear: function (evs) { evs.forEach(function (e) { var k = key(e.bar, e.beatInBar); delete st.hit[k]; delete st.bad[k]; }); paint(); }
   };
 })();
