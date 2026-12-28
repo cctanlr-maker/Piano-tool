@@ -6,7 +6,7 @@
   var LIDX = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
   var W = 1000, X0 = 72, STEP = 8, PER = 4, ROWS = 2;
   var LINE = 'rgba(255,255,255,.55)';
-  var st = { box: null, sc: null, from: 1, to: 1, hands: 'both', page: 0, cur: null, notes: [], hit: {}, bad: {} };
+  var st = { box: null, sc: null, from: 1, to: 1, hands: 'both', page: 0, cur: null, notes: [], hit: {}, bad: {}, spots: {}, at: null };
   function key(bar, beat) { return bar + ':' + (+beat).toFixed(3); }
 
   function el(tag, attrs, txt) {
@@ -93,6 +93,7 @@
     while (box.firstChild) box.removeChild(box.firstChild);
     var all = bars();
     st.notes = [];
+    st.spots = {};                                       // where each beat sits, for the playback line
     box.hidden = !all.length;
     if (!all.length) return;
     st.page = Math.min(Math.max(0, st.page), lastPage());
@@ -112,7 +113,7 @@
     for (var r = 0; r < ROWS && r * PER < shown.length; r++) drawRow(shown.slice(r * PER, r * PER + PER));
 
     function drawRow(row) {
-    var tops = [], bottoms = [], rowTop = y;
+    var tops = [], bottoms = [], rowTop = y, xs = {};
     y += 24;                                             // room for the bar labels
     hands.forEach(function (h) {
       var hi = 8, lo = 0;                                 // extent in staff steps above the bottom line
@@ -148,6 +149,7 @@
           } else {
             var k = key(b.n, t.beat);
             st.notes.push({ bar: b.n, beat: t.beat, key: k, heads: heads });
+            if (xs[k] === undefined || x < xs[k]) xs[k] = x;
             if (!named) {
               named = true;
               names.reverse().forEach(function (nm, i) {
@@ -169,6 +171,7 @@
       svg.appendChild(el('text', { x: bx + 8, y: rowTop + 18, fill: '#cfcaf0', 'font-size': 14, 'font-weight': 700, 'font-family': 'Montserrat,sans-serif' }, label));
     });
     if (hands.length === 2) line(svg, X0, tops[0], X0, bottoms[1], 2);
+    for (var k in xs) st.spots[k] = { svg: svg, x: xs[k], y1: tops[0] - 14, y2: bottoms[bottoms.length - 1] + 14 };
     y += 10;
     }
 
@@ -190,18 +193,32 @@
     paint();
   }
 
+  /* The line that follows playback. */
+  function mark() {
+    if (!st.box) return;
+    var old = st.box.querySelector('.playline');
+    if (old) old.parentNode.removeChild(old);
+    var s = st.at && st.spots[st.at];
+    if (!s) return;
+    var l = el('line', { x1: s.x, x2: s.x, y1: s.y1, y2: s.y2, 'class': 'playline', stroke: '#4dd2ff', 'stroke-width': 4, 'stroke-linecap': 'round', opacity: 0.9 });
+    s.svg.appendChild(l);
+    var r = l.getBoundingClientRect();
+    if (r.bottom > window.innerHeight || r.top < 0) l.scrollIntoView({ block: 'nearest' });
+  }
+
   /* Green: played correctly. Red: played wrongly and not yet put right. */
   function paint() {
     st.notes.forEach(function (n) {
       var col = st.hit[n.key] ? '#2fd47a' : st.bad[n.key] ? '#ff5252' : '#fff';
       n.heads.forEach(function (h) { h.e.setAttribute('stroke', col); h.e.setAttribute('fill', h.hollow ? 'none' : col); });
     });
+    mark();
   }
 
   window.ScoreStaff = {
     show: function (box, sc, from, to, hands) {
       if (from !== st.from || to !== st.to || hands !== st.hands) st.page = 0;
-      st.box = box; st.sc = sc; st.from = from; st.to = to; st.hands = hands; st.cur = null; st.hit = {}; st.bad = {};
+      st.box = box; st.sc = sc; st.from = from; st.to = to; st.hands = hands; st.cur = null; st.hit = {}; st.bad = {}; st.at = null;
       draw();
     },
     /* Move to the note now expected: { bar, beat }, or null when the player has passed the last note. */
@@ -212,6 +229,15 @@
       var i = all.map(function (b) { return b.n; }).indexOf(st.cur.bar);
       var p = i < 0 ? st.page : Math.min(Math.floor(i / PER), lastPage());
       if (p !== st.page) { st.page = p; draw(); } else paint();
+    },
+    /* Put the playback line on { bar, beat }, rolling the score with it. null removes it and returns to the start. */
+    cursor: function (c) {
+      if (!st.sc) return;
+      var was = st.at;
+      st.at = c ? key(c.bar, c.beat) : null;
+      var i = c ? bars().map(function (b) { return b.n; }).indexOf(c.bar) : 0;
+      var p = Math.min(Math.floor(Math.max(0, i) / PER), lastPage());
+      if ((c || was) && p !== st.page) { st.page = p; draw(); } else mark();
     },
     /* Light up a beat that was played correctly. */
     done: function (e) { st.hit[key(e.bar, e.beatInBar)] = true; paint(); },

@@ -74,6 +74,9 @@
       <label>Hands
         <select id="pc-hands"><option value="both">Both</option><option value="R">Right only</option><option value="L">Left only</option></select>
       </label>
+      <div class="playrow">
+        <button id="pc-play" type="button">▶ Play range</button>
+      </div>
     </div>
     <div id="pc-staff" class="card staff scorestaff" aria-label="Written notes" hidden></div>
     <button id="pc-start" type="button" class="primary big">▶ Start</button>
@@ -100,10 +103,6 @@
         <button id="pc-typego" type="button">Enter notes</button>
       </div>
       <p class="hint">Type one name per unknown note, in order. Use a letter and octave: E4, F#4, Bb3. Middle C is C4. Join chord notes with +, like G4+B3.</p>
-      <div class="row">
-        <button id="pc-play" type="button">Play range (sound)</button>
-        <button id="pc-stopsound" type="button">Stop sound</button>
-      </div>
       <p id="pc-fillmsg" class="hint"></p>
       <textarea id="pc-text" spellcheck="false" rows="14" aria-label="Score text"></textarea>
       <ul id="pc-errors" class="errors"></ul>

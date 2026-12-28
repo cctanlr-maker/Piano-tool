@@ -516,6 +516,7 @@
     renderErrors();
   }
   function applySection() {
+    stopSound();
     var v = $('pc-section').value;
     if (v === 'custom' || !S.secs || !S.secs[+v]) return;
     var s = S.secs[+v];
@@ -524,7 +525,7 @@
     previewCurrent();
   }
   $('pc-section').onchange = applySection;
-  ['pc-from', 'pc-to', 'pc-hands'].forEach(function (id) { $(id).onchange = function () { $('pc-section').value = 'custom'; previewCurrent(); }; });
+  ['pc-from', 'pc-to', 'pc-hands'].forEach(function (id) { $(id).onchange = function () { stopSound(); $('pc-section').value = 'custom'; previewCurrent(); }; });
   ['sc-scale', 'sc-hand', 'sc-oct'].forEach(function (id) { $(id).onchange = previewCurrent; });
   function renderErrors() {
     var ul = $('pc-errors'); clear(ul);
@@ -687,6 +688,26 @@
     return out;
   }
   var playing = null;                                 // { out, timers, held } while the piano is playing
+  var lineTimers = [];                                // moves of the playback line on the score
+  function moveLine(r, sc, notes) {
+    var spb = 60 / (sc.tempo || 80), seen = {}, end = 0;
+    notes.forEach(function (n) { end = Math.max(end, n.at + n.len); });
+    sc.bars.forEach(function (b) {
+      if (b.n < r.from || b.n > r.to) return;
+      ['R', 'L'].forEach(function (h) {
+        if ((r.hands === 'R' && h === 'L') || (r.hands === 'L' && h === 'R')) return;
+        b[h].forEach(function (t) {
+          if (t.rest || t.tie) return;
+          var at = ((b.n - r.from) * sc.beats + t.beat) * spb;
+          if (seen[at.toFixed(3)]) return;
+          seen[at.toFixed(3)] = true;
+          lineTimers.push(setTimeout(function () { ScoreStaff.cursor({ bar: b.n, beat: t.beat }); }, 200 + at * 1000));
+        });
+      });
+    });
+    lineTimers.push(setTimeout(stopSound, 200 + end * 1000 + 300));
+    playLabel(true);
+  }
   function playOnPiano(out, notes) {
     var run = playing = { out: out, timers: [], held: {} };
     notes.forEach(function (n) {
@@ -709,15 +730,22 @@
       o.start(when); o.stop(when + dur + 0.05);
     });
   }
+  function playLabel(on) { var b = $('pc-play'); b.textContent = on ? '\u25a0 Stop' : '\u25b6 Play range'; b.classList.toggle('rec', on); }
   $('pc-play').onclick = function () {
+    if (lineTimers.length) { stopSound(); say('Sound stopped.'); return; }
     var out = pianoOut(), AC = window.AudioContext || window.webkitAudioContext;
     if (!out && !AC) { msg('This browser cannot play sound.'); return; }
     stopListen(); stopSound();
-    var notes = rangeNotes(range(), parseCurrent());
+    previewPiece();                                   // a clean score for the line to run over
+    var r = range(), sc = parseCurrent(), notes = rangeNotes(r, sc);
     if (out) playOnPiano(out, notes); else playTone(AC, notes);
-    msg('Playing ' + notes.length + ' known notes ' + (out ? 'on the piano.' : 'on this device. Connect the piano to hear it there.') + ' Unknown (?) notes are silent.');
+    moveLine(r, sc, notes);
+    $('pc-staff').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    say('Playing ' + notes.length + ' known notes ' + (out ? 'on the piano.' : 'on this device. Connect the piano to hear it there.') + ' Unknown (?) notes are silent.');
   };
+  function say(t) { $('pc-status').textContent = t; }
   function stopSound() {
+    if (lineTimers.length) { lineTimers.forEach(clearTimeout); lineTimers = []; ScoreStaff.cursor(null); playLabel(false); }
     if (playing) {
       playing.timers.forEach(clearTimeout);
       var held = playing.out, keys = Object.keys(playing.held);
@@ -726,7 +754,6 @@
     }
     if (S.ac) { try { S.ac.close(); } catch (e) { /* already closed */ } S.ac = null; }
   }
-  $('pc-stopsound').onclick = function () { stopSound(); msg('Sound stopped.'); };
 
   /* ---------------- report ---------------- */
   var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
