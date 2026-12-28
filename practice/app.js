@@ -373,15 +373,31 @@
   }
   function titleOf(text) { return C.parseScore(text).title || 'Untitled score'; }
   function keep() { S.songs[S.cur] = S.scoreText; store('pp.songs', S.songs); store('pp.cur', S.cur); }
+  /* One drop-down, A to Z, so a long list stays one line. A search box appears once there are many songs. */
   function renderSongs() {
-    var box = $('pc-songs'); clear(box);
-    S.songs.forEach(function (text, i) {
-      var b = el('button', null, titleOf(text)); b.type = 'button';
-      b.setAttribute('aria-pressed', i === S.cur ? 'true' : 'false');
-      b.onclick = function () { openSong(i); };
-      box.appendChild(b);
-    });
+    var sel = $('pc-song'), find = $('pc-find'); clear(sel);
+    find.hidden = S.songs.length <= 8;
+    if (find.hidden) find.value = '';
+    var q = find.value.trim().toLowerCase();
+    var list = S.songs.map(function (text, i) { return { i: i, title: titleOf(text) }; })
+      .filter(function (s) { return !q || s.title.toLowerCase().indexOf(q) >= 0; })
+      .sort(function (a, b) { return a.title.localeCompare(b.title, 'en-GB', { numeric: true }); });
+    var hasCur = list.some(function (s) { return s.i === S.cur; });
+    if (!hasCur) {
+      var head = el('option', null, list.length ? 'Choose a song (' + list.length + ' found)' : 'No song matches');
+      head.value = ''; sel.appendChild(head);
+    }
+    list.forEach(function (s) { var o = el('option', null, s.title); o.value = s.i; sel.appendChild(o); });
+    sel.value = hasCur ? String(S.cur) : '';
   }
+  function chooseSong(i) { $('pc-find').value = ''; openSong(i); }
+  $('pc-song').onchange = function () { if (this.value !== '') chooseSong(+this.value); };
+  $('pc-find').oninput = renderSongs;
+  $('pc-find').onkeydown = function (e) {
+    if (e.key !== 'Enter') return;
+    var first = Array.prototype.filter.call($('pc-song').options, function (o) { return o.value !== ''; })[0];
+    if (first) chooseSong(+first.value);
+  };
   function openSong(i) {
     stopListen(); setFill(false); stopSound();
     S.cur = i; S.scoreText = S.songs[i]; S.fill.history = []; keep();
