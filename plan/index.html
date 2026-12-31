@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Day</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;800&family=Open+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#fff;--mute:#cfcaf0;--card:rgba(255,255,255,.09);--line:rgba(255,255,255,.2);--ok:#2fd47a;--accent:#ffd43b}
+*{box-sizing:border-box}
+html{background:#1c1747;min-height:100%}
+body{margin:0;color:var(--ink);font:18px/1.5 "Open Sans",system-ui,sans-serif;min-height:100vh;background:radial-gradient(900px 500px at 85% -10%,rgba(140,123,255,.45),transparent 60%),radial-gradient(700px 500px at 0% 20%,rgba(59,201,219,.25),transparent 60%),linear-gradient(180deg,#2a2166,#1c1747 55%,#15113a);background-attachment:fixed}
+main{max-width:980px;margin:0 auto;padding:14px 16px 50px}
+header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+h1{font:800 28px Montserrat,system-ui,sans-serif;margin:6px 0}
+.clock{font:800 28px Montserrat,system-ui,sans-serif;color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;margin:12px 0}
+.now{text-align:center;padding:22px 16px;background:linear-gradient(180deg,rgba(255,212,59,.22),rgba(255,255,255,.08));border-color:rgba(255,212,59,.6)}
+.now .big{font-size:84px;line-height:1.1}
+.now .task{font:800 38px Montserrat,system-ui,sans-serif;margin:4px 0}
+.now .when{color:var(--mute);font-size:19px}
+.now .left{margin-top:10px;font:700 24px Montserrat,system-ui,sans-serif;color:var(--accent)}
+.next{display:flex;align-items:center;gap:12px;font-size:20px}
+.next .e{font-size:34px}
+button,a.btn{font:inherit;font-weight:700;min-height:54px;padding:10px 20px;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.14);color:#fff;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+a.go{background:linear-gradient(180deg,#46e08a,#1fb866);color:#06351c;border:0;box-shadow:0 5px 0 #138a4c;margin-top:14px;font:800 24px Montserrat,sans-serif;min-height:66px;padding:10px 30px}
+ul{list-style:none;margin:0;padding:0}
+.row{display:flex;align-items:center;gap:12px;padding:10px 6px;border-bottom:1px solid var(--line);font-size:19px}
+.row:last-child{border:0}
+.row .t{width:64px;color:var(--mute);font:600 16px "Open Sans",sans-serif}
+.row .e{font-size:28px;width:38px;text-align:center}
+.row .n{flex:1}
+.row.cur{background:rgba(255,212,59,.18);border-radius:14px}
+.row.past .n{opacity:.55}
+.tick{width:46px;min-height:46px;padding:0;border-radius:50%;font-size:24px}
+.tick.on{background:var(--ok);border-color:var(--ok);color:#06351c}
+.bag h2{font:800 22px Montserrat,sans-serif;margin:0 0 6px}
+.bag li{padding:6px 0;font-size:20px}
+.bag li::before{content:"🎒 "}
+.hint{color:var(--mute);font-size:15px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.banner{position:fixed;left:0;right:0;top:0;background:#ffd43b;color:#3a2b00;font:800 30px Montserrat,sans-serif;text-align:center;padding:18px;z-index:9;transform:translateY(-110%);transition:transform .3s}
+.banner.show{transform:none}
+</style>
+</head>
+<body>
+<div id="banner" class="banner"></div>
+<main>
+  <header><h1>📅 My Day</h1><div id="clock" class="clock"></div></header>
+  <div id="nowcard" class="card now"></div>
+  <div id="nextcard" class="card next"></div>
+  <div class="card bar">
+    <button id="sound" type="button">🔔 Turn on reminders</button>
+    <span class="hint" id="soundhint">Reminders only sound while this page is open. Calendar reminders work when it is closed.</span>
+  </div>
+  <div id="bagcard" class="card bag"></div>
+  <div class="card"><ul id="list"></ul></div>
+</main>
+<script>
+var PLAN = {"weekday": [["06:00", "🌞", "Wake up"], ["06:05", "🪥", "Wash and get dressed"], ["06:20", "🥣", "Breakfast"], ["06:32", "🎒", "Check bag and shoes"], ["06:40", "🚪", "Leave home"], ["07:30", "🏫", "School"], ["13:20", "🚌", "Travel home"], ["14:00", "🍎", "Wash hands and snack"], ["14:30", "✏️", "Homework"], ["15:30", "🧸", "Play and rest"], ["16:00", "🎹", "Piano practice"], ["16:30", "🎨", "Free time"], ["17:30", "📖", "Reading"], ["18:00", "🍽️", "Dinner"], ["19:00", "👨‍👩‍👧", "Family time"], ["19:15", "🛁", "Shower"], ["19:40", "🎒", "Pack bag for tomorrow"], ["20:00", "📚", "Brush teeth and story"], ["20:30", "🌙", "Bed time"]], "weekend": [["07:30", "🌞", "Wake up"], ["08:00", "🥣", "Breakfast"], ["09:00", "🎨", "Free time"], ["10:00", "🎹", "Piano practice"], ["10:30", "🧸", "Play"], ["12:00", "🍽️", "Lunch"], ["13:00", "😴", "Quiet time"], ["14:00", "✏️", "Homework or reading"], ["16:00", "🌳", "Outside play"], ["18:00", "🍽️", "Dinner"], ["19:00", "👨‍👩‍👧", "Family time"], ["19:15", "🛁", "Shower"], ["19:40", "🎒", "Pack bag for Monday"], ["20:00", "📚", "Brush teeth and story"], ["20:30", "🌙", "Bed time"]], "bag": {"0": ["PE attire"], "1": ["PE attire"], "2": ["PE attire", "Art things"], "3": [], "4": ["Library book", "Music"]}, "always": ["Water bottle", "School folder and homework"]};
+(function () {
+  var q = new URLSearchParams(location.search);
+  function $(id) { return document.getElementById(id); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function mins(t) { var p = t.split(':'); return +p[0] * 60 + +p[1]; }
+  function nowDate() {
+    var d = new Date();
+    if (q.get('d') !== null) { var diff = (+q.get('d') - ((d.getDay() + 6) % 7)); d = new Date(d.getTime() + diff * 86400000); }
+    if (q.get('t')) { var p = q.get('t').split(':'); d.setHours(+p[0], +p[1], 0, 0); }
+    return d;
+  }
+  var DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  function dowOf(d) { return (d.getDay() + 6) % 7; }                 // 0 = Monday
+  function planFor(dow) { return dow < 5 ? PLAN.weekday : PLAN.weekend; }
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  function dateKey(d) { return 'myday.' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function ticks(d) { try { return JSON.parse(store(dateKey(d)) || '{}'); } catch (e) { return {}; } }
+  function nameOf(item, dow, d) {
+    if (item[2] === 'Pack bag for tomorrow' || item[2] === 'Pack bag for Monday') return item[2];
+    return item[2];
+  }
+
+  var soundOn = false, fired = {}, ac = null;
+  function chime() {
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      [660, 880, 1100].forEach(function (f, i) {
+        var o = ac.createOscillator(), g = ac.createGain(), t0 = ac.currentTime + i * 0.22;
+        o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.35, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.45);
+        o.connect(g); g.connect(ac.destination); o.start(t0); o.stop(t0 + 0.5);
+      });
+    } catch (e) {}
+  }
+  function speak(text) { try { var u = new SpeechSynthesisUtterance(text); u.lang = 'en-GB'; u.rate = 0.95; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {} }
+  function banner(text) { var b = $('banner'); b.textContent = text; b.classList.add('show'); setTimeout(function () { b.classList.remove('show'); }, 9000); }
+  $('sound').onclick = function () {
+    soundOn = !soundOn;
+    $('sound').textContent = soundOn ? '🔕 Reminders on (tap to turn off)' : '🔔 Turn on reminders';
+    if (soundOn) { chime(); speak('Reminders are on.'); }
+  };
+
+  function render() {
+    var d = nowDate(), dow = dowOf(d), plan = planFor(dow), m = d.getHours() * 60 + d.getMinutes();
+    $('clock').textContent = DAYS[dow].slice(0, 3) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    var idx = -1, i;
+    for (i = 0; i < plan.length; i++) if (mins(plan[i][0]) <= m) idx = i;
+    var cur = idx >= 0 ? plan[idx] : null, nxt = plan[idx + 1] || null;
+    var nc = $('nowcard'); nc.innerHTML = '';
+    function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+    if (!cur) {
+      nc.appendChild(el('div', 'big', '😴')); nc.appendChild(el('div', 'task', 'Sleeping time'));
+      nc.appendChild(el('div', 'when', 'First thing: ' + plan[0][2] + ' at ' + plan[0][0]));
+    } else {
+      nc.appendChild(el('div', 'big', cur[1])); nc.appendChild(el('div', 'task', cur[2]));
+      var endT = nxt ? nxt[0] : '24:00';
+      nc.appendChild(el('div', 'when', cur[0] + ' to ' + endT));
+      if (nxt) { var left = mins(nxt[0]) - m; nc.appendChild(el('div', 'left', left + ' min left')); }
+      if (cur[2] === 'Piano practice') { var a = el('a', 'btn go', '🎹 Open piano'); a.href = 'https://cctanlr-maker.github.io/Piano-tool/practice/'; nc.appendChild(a); }
+    }
+    var xc = $('nextcard'); xc.innerHTML = '';
+    if (nxt) { xc.appendChild(el('span', 'e', nxt[1])); xc.appendChild(el('span', '', 'Next at ' + nxt[0] + ': ' + nxt[2])); }
+    else xc.appendChild(el('span', '', cur ? 'That is the end of today. Good night!' : ''));
+    xc.hidden = !xc.textContent;
+
+    // tomorrow's bag
+    var bc = $('bagcard'); bc.innerHTML = '';
+    var tom = (dow + 1) % 7;
+    bc.appendChild(el('h2', '', 'Bag for ' + DAYS[tom]));
+    if (tom < 5) {
+      var items = (PLAN.bag[tom] || []).concat(PLAN.always), ul = el('ul');
+      items.forEach(function (t) { ul.appendChild(el('li', '', t)); });
+      bc.appendChild(ul);
+      if (!(PLAN.bag[tom] || []).length) bc.appendChild(el('div', 'hint', 'No PE, Art, Music or library tomorrow.'));
+    } else bc.appendChild(el('div', '', 'No school tomorrow.'));
+
+    // list
+    var ul2 = $('list'); ul2.innerHTML = ''; var tk = ticks(d);
+    plan.forEach(function (it, k) {
+      var li = el('li', 'row' + (k === idx ? ' cur' : '') + (k < idx ? ' past' : ''));
+      li.appendChild(el('span', 't', it[0])); li.appendChild(el('span', 'e', it[1])); li.appendChild(el('span', 'n', it[2]));
+      var fixed = it[2] === 'School' || it[2] === 'Travel home' || it[2] === 'Bed time';
+      if (!fixed) {
+        var b = el('button', 'tick' + (tk[k] ? ' on' : ''), tk[k] ? '✓' : ''); b.type = 'button'; b.setAttribute('aria-label', 'Done: ' + it[2]);
+        b.onclick = function () { var t2 = ticks(d); t2[k] = !t2[k]; store(dateKey(d), JSON.stringify(t2)); render(); };
+        li.appendChild(b);
+      }
+      ul2.appendChild(li);
+    });
+
+    // reminders
+    if (soundOn) {
+      plan.forEach(function (it, k) {
+        var key = dateKey(d) + k, start = mins(it[0]);
+        if (m === start && !fired[key]) {
+          fired[key] = 1; chime();
+          var say = it[2] === 'Pack bag for tomorrow' || it[2] === 'Pack bag for Monday' ? it[2] : 'Time for ' + it[2].toLowerCase();
+          banner(it[1] + ' ' + it[2]); speak(say);
+        }
+        if (it[2] === 'Leave home' && m === start - 5 && !fired[key + 'p']) { fired[key + 'p'] = 1; chime(); banner('🚪 5 minutes to leave'); speak('Five minutes to leave home.'); }
+      });
+    }
+  }
+  render(); setInterval(render, 5000);
+})();
+</script>
+</body>
+</html>
